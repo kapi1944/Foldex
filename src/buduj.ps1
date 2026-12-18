@@ -11,6 +11,7 @@ $argumenty = @('/nologo','/target:winexe','/platform:x64','/optimize+','/utf8out
 foreach ($biblioteka in @('System.dll','System.Core.dll','System.Web.Extensions.dll','System.Numerics.dll','System.Windows.Forms.dll','System.Drawing.dll')) { $argumenty += '/reference:' + (Join-Path $framework $biblioteka) }
 foreach ($biblioteka in @('PresentationFramework.dll','PresentationCore.dll','System.Xaml.dll','WindowsBase.dll')) { $sciezka = Join-Path $framework ('WPF\' + $biblioteka); if (-not (Test-Path -LiteralPath $sciezka)) { $sciezka = Join-Path $framework $biblioteka }; $argumenty += '/reference:' + $sciezka }
 $argumenty += '/win32manifest:' + (Join-Path $katalogZrodel 'aplikacja.manifest')
+$argumenty += '/win32icon:' + (Join-Path $katalogZrodel 'ikona.ico')
 if($Tryb -eq 'Debug'){$argumenty += @('/optimize-','/debug:full','/define:DEBUG;TRACE')}else{$argumenty += '/define:TRACE'}
 $argumenty += Get-ChildItem -LiteralPath $katalogZrodel -Filter '*.cs' | ForEach-Object { $_.FullName }
 & $kompilator @argumenty
@@ -27,7 +28,7 @@ $stan=[ordered]@{
     wersja=$metadane.Version.ToString()
     architektura='Amd64'
     sha256_exe=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-    zrodla=@(Get-ChildItem -LiteralPath $katalogZrodel -File | Where-Object Extension -in @('.cs','.xaml','.manifest') | ForEach-Object {
+    zrodla=@(Get-ChildItem -LiteralPath $katalogZrodel -File | Where-Object Extension -in @('.cs','.xaml','.manifest','.ico') | ForEach-Object {
         [ordered]@{plik=$_.Name;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
     })
 }

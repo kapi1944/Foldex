@@ -47,6 +47,15 @@ public sealed class Baza : IDisposable {
         }
     }
     IntPtr uchwyt;
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int KontrolaPostepu(IntPtr dane);
+    [DllImport("winsqlite3.dll", CallingConvention=CallingConvention.Cdecl)] static extern void sqlite3_progress_handler(IntPtr baza,int kroki,KontrolaPostepu kontrola,IntPtr dane);
+    KontrolaPostepu kontrola;
+    System.Threading.CancellationToken anulowanie;
+    internal void UstawAnulowanie(System.Threading.CancellationToken token){
+        anulowanie=token;
+        kontrola=token.CanBeCanceled ? new KontrolaPostepu(dane=>token.IsCancellationRequested?1:0) : null;
+        sqlite3_progress_handler(uchwyt,kontrola==null?0:4096,kontrola,IntPtr.Zero);
+    }
     [DllImport("winsqlite3.dll", CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_open_v2(byte[] nazwa,out IntPtr baza,int flagi,IntPtr vfs);
     [DllImport("winsqlite3.dll", CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_close_v2(IntPtr baza);
     [DllImport("winsqlite3.dll", CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_busy_timeout(IntPtr baza,int czas);
@@ -81,7 +90,8 @@ public sealed class Baza : IDisposable {
         if(pamiec&&!zapis)Wykonaj("PRAGMA read_uncommitted=1");
     }
     // Blokada wspólnej bazy w pamięci (SQLITE_LOCKED) nie podlega busy_timeout: czekamy do 10 s jak przy pliku.
-    static bool Zaczekaj(ref int poczatek){
+    bool Zaczekaj(ref int poczatek){
+        anulowanie.ThrowIfCancellationRequested();
         if(poczatek==0)poczatek=Environment.TickCount|1;
         if(unchecked(Environment.TickCount-poczatek)>10000)return false;
         System.Threading.Thread.Sleep(5);return true;
@@ -93,6 +103,7 @@ public sealed class Baza : IDisposable {
     readonly Dictionary<string,IntPtr> polecenia=new Dictionary<string,IntPtr>(StringComparer.Ordinal);
     internal int LiczbaZapamietanychPolecen{get{return polecenia.Count;}}
     public List<object[]> Zapytaj(string sql,params object[] argumenty) {
+        anulowanie.ThrowIfCancellationRequested();
         IntPtr instrukcja;bool zapamietana=polecenia.TryGetValue(sql,out instrukcja);
         try {
             int wynik,czekanie=0;
@@ -121,6 +132,7 @@ public sealed class Baza : IDisposable {
                 }
                 wiersze.Add(wiersz);
             }
+            if(wynik==9)anulowanie.ThrowIfCancellationRequested();
             if(wynik!=101)throw new InvalidOperationException(Blad());return wiersze;
         } finally { if(instrukcja!=IntPtr.Zero){if(zapamietana)sqlite3_reset(instrukcja);else sqlite3_finalize(instrukcja);} }
     }

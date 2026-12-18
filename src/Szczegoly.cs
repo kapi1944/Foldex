@@ -54,23 +54,29 @@ public static class SortowanieElementow {
             return malejaco?-Math.Sign(wynik):Math.Sign(wynik);});
         for(int i=0;i<pary.Length;i++)dane[i]=pary[i].Value;
     }
+    public static void UzupelnijMetadane(List<Wiersz> dane,System.Threading.CancellationToken token){
+        var braki=dane.Where(w=>w.Rodzaj=="plik"&&w.MetadanePodgladu==null).ToList();if(braki.Count==0)return;
+        try{System.Threading.Tasks.Parallel.ForEach(braki,new System.Threading.Tasks.ParallelOptions {MaxDegreeOfParallelism=4,CancellationToken=token},element=>{token.ThrowIfCancellationRequested();try{element.MetadanePodgladu=Kafelki.Metadane(element,token).GetAwaiter().GetResult();}catch(IOException){}catch(UnauthorizedAccessException){}});}
+        catch(AggregateException blad){var anulowanie=blad.Flatten().InnerExceptions.OfType<OperationCanceledException>().FirstOrDefault();if(anulowanie!=null)throw anulowanie;throw;}
+    }
     public static double SkalaPoKole(double skala,int delta){return Math.Max(70,Math.Min(140,skala+Math.Sign(delta)*5));}
 }
 public sealed partial class OknoGlowne {
-    List<Wiersz> Pobierz(string wybranyTryb,string wybranyFolder,string filtr,bool pokaz,int numerStrony){
+    List<Wiersz> Pobierz(string wybranyTryb,string wybranyFolder,string filtr,bool pokaz,int numerStrony,System.Threading.CancellationToken token=default(System.Threading.CancellationToken)){
         int limit=Program.Ustawienia.rozmiarStrony;
         UkladFolderu uklad;string klucz=wybranyTryb=="Folder"?wybranyFolder:"sekcja:"+wybranyTryb;
-        if(wybranyTryb=="Folder"||!Kafelki.Ustawienia.UkladyFolderow.TryGetValue(klucz,out uklad)||wybranyTryb=="Potwierdzone duplikaty"||wybranyTryb=="Potencjalnie odzyskiwane miejsce")return UzupelnijStrone(PobierzSurowe(wybranyTryb,wybranyFolder,filtr,pokaz,numerStrony,limit));
-        var dane=PobierzSurowe(wybranyTryb,wybranyFolder,filtr,pokaz,0,int.MaxValue-1);
-        string pole=uklad.Sortowanie;bool malejaco=uklad.Malejaco,foldery=Kafelki.Ustawienia.FolderyNaPoczatku;UzupelnijDaneSortowania(dane,pole);
+        if(wybranyTryb=="Folder"||!Kafelki.Ustawienia.UkladyFolderow.TryGetValue(klucz,out uklad)||wybranyTryb=="Potwierdzone duplikaty"||wybranyTryb=="Potencjalnie odzyskiwane miejsce")return UzupelnijStrone(PobierzSurowe(wybranyTryb,wybranyFolder,filtr,pokaz,numerStrony,limit,token));
+        var dane=PobierzSurowe(wybranyTryb,wybranyFolder,filtr,pokaz,0,int.MaxValue-1,token);
+        token.ThrowIfCancellationRequested();
+        string pole=uklad.Sortowanie;bool malejaco=uklad.Malejaco,foldery=Kafelki.Ustawienia.FolderyNaPoczatku;UzupelnijDaneSortowania(dane,pole,token);
         SortowanieElementow.Sortuj(dane,pole,malejaco,foldery);
         return UzupelnijStrone(dane.Skip(numerStrony*limit).Take(limit+1).ToList());
     }
     List<Wiersz> UzupelnijStrone(List<Wiersz> dane){using(var baza=new Baza(Program.Indeks,false))UzupelnijKopie(baza,dane);return dane;}
-    void UzupelnijDaneSortowania(List<Wiersz> dane,string pole){
+    void UzupelnijDaneSortowania(List<Wiersz> dane,string pole,System.Threading.CancellationToken token=default(System.Threading.CancellationToken)){
         if(pole=="Utworzenie")UzupelnijDatySortowania(dane);
         if(pole=="Kopie"||pole=="StatusDuplikatu")using(var baza=new Baza(Program.Indeks,false))UzupelnijKopie(baza,dane);
-        if(pole=="Wymiary"||pole=="Czas")foreach(var element in dane.Where(w=>w.Rodzaj=="plik")){element.MetadanePodgladu=Kafelki.Metadane(element,System.Threading.CancellationToken.None).GetAwaiter().GetResult();}
+        if(pole=="Wymiary"||pole=="Czas")SortowanieElementow.UzupelnijMetadane(dane,token);
     }
     static void UzupelnijDatySortowania(IEnumerable<Wiersz> dane){foreach(var element in dane){try{FileSystemInfo wpis=element.Rodzaj=="folder"?(FileSystemInfo)new DirectoryInfo(element.Sciezka):new FileInfo(element.Sciezka);if(wpis.Exists&&(wpis.Attributes&(FileAttributes.Offline|FileAttributes.ReparsePoint))==0&&(((int)wpis.Attributes)&0x440000)==0)element.Utworzenie=wpis.CreationTime;}catch(IOException){}catch(UnauthorizedAccessException){}}}
     int wersjaPanelu;bool budowanieKolumn;UkladFolderu ukladBiezacy=new UkladFolderu();
@@ -98,6 +104,7 @@ public sealed partial class OknoGlowne {
     ContextMenu MenuKolumn(){var menu=new ContextMenu();foreach(var kolumna in lista.Columns){var pozycja=new MenuItem {Header=kolumna.Header,IsCheckable=true,IsChecked=kolumna.Visibility==Visibility.Visible};pozycja.Click+=(s,e)=>{kolumna.Visibility=pozycja.IsChecked?Visibility.Visible:Visibility.Collapsed;ZapiszKolumny();foreach(var wiersz in Potomkowie(lista).OfType<DataGridRow>())UzupelnijWiersz(wiersz);};menu.Items.Add(pozycja);}return menu;}
     void PrzygotujSzczegoly(){
         lista.LoadingRow+=(s,e)=>UzupelnijWiersz(e.Row);
+        lista.UnloadingRow+=(s,e)=>AnulujOdczytWiersza(e.Row);
         lista.Sorting+=(s,e)=>{if(WidokDuplikatow())return;e.Handled=true;UstawSortowanie(e.Column.SortMemberPath);};
         lista.ColumnReordered+=(s,e)=>ZapiszKolumny();
         lista.AddHandler(UIElement.PreviewMouseRightButtonDownEvent,new MouseButtonEventHandler((s,e)=>{var naglowek=Potomkowie(lista).OfType<DataGridColumnHeader>().FirstOrDefault(k=>k.IsMouseOver);if(naglowek!=null){e.Handled=true;var menu=MenuKolumn();menu.PlacementTarget=naglowek;menu.IsOpen=true;}}));
@@ -112,18 +119,27 @@ public sealed partial class OknoGlowne {
         kafelki.PreviewMouseWheel+=(s,e)=>{if((Keyboard.Modifiers&ModifierKeys.Control)==0)return;e.Handled=true;skalaKafelkow.Value=SortowanieElementow.SkalaPoKole(skalaKafelkow.Value,e.Delta);};
         PrzygotujPanelInformacji();PokazPanelSzczegolow();
     }
+    readonly Dictionary<DataGridRow,System.Threading.CancellationTokenSource> odczytyWierszy=new Dictionary<DataGridRow,System.Threading.CancellationTokenSource>();
+    System.Threading.CancellationTokenSource anulowaniePanelu;
+    void AnulujOdczytWiersza(DataGridRow wiersz){System.Threading.CancellationTokenSource zrodlo;if(odczytyWierszy.TryGetValue(wiersz,out zrodlo)){odczytyWierszy.Remove(wiersz);zrodlo.Cancel();zrodlo.Dispose();}}
     async void UzupelnijWiersz(DataGridRow wiersz){
+        AnulujOdczytWiersza(wiersz);
         var element=wiersz.Item as Wiersz;if(element==null||element.Rodzaj!="plik"||!lista.Columns.Any(k=>k.Visibility==Visibility.Visible&&(k.SortMemberPath=="Wymiary"||k.SortMemberPath=="Czas")))return;
-        try{element.MetadanePodgladu=element.MetadanePodgladu??await Kafelki.Metadane(element,System.Threading.CancellationToken.None);if(!Object.ReferenceEquals(wiersz.Item,element))return;foreach(var tekst in Potomkowie(wiersz).OfType<TextBlock>()){var powiazanie=tekst.GetBindingExpression(TextBlock.TextProperty);if(powiazanie!=null)powiazanie.UpdateTarget();}}catch(IOException){}catch(UnauthorizedAccessException){}
+        if(element.MetadanePodgladu==null){var zrodlo=new System.Threading.CancellationTokenSource();odczytyWierszy[wiersz]=zrodlo;
+            try{element.MetadanePodgladu=await Kafelki.Metadane(element,zrodlo.Token);}catch(OperationCanceledException){return;}catch(IOException){return;}catch(UnauthorizedAccessException){return;}
+            finally{System.Threading.CancellationTokenSource biezace;if(odczytyWierszy.TryGetValue(wiersz,out biezace)&&biezace==zrodlo){odczytyWierszy.Remove(wiersz);zrodlo.Dispose();}}}
+        try{if(!Object.ReferenceEquals(wiersz.Item,element))return;foreach(var tekst in Potomkowie(wiersz).OfType<TextBlock>()){var powiazanie=tekst.GetBindingExpression(TextBlock.TextProperty);if(powiazanie!=null)powiazanie.UpdateTarget();}}catch(IOException){}catch(UnauthorizedAccessException){}
     }
     async void UzupelnijPanel(Wiersz element){int numerPanelu=++wersjaPanelu;
+        if(anulowaniePanelu!=null){anulowaniePanelu.Cancel();anulowaniePanelu.Dispose();anulowaniePanelu=null;}
         if(!Kafelki.Ustawienia.PanelSzczegolow||element.Rodzaj!="plik")return;
-        try{var dane=element.MetadanePodgladu??await Kafelki.Metadane(element,System.Threading.CancellationToken.None);element.MetadanePodgladu=dane;element.Utworzenie=dane.Utworzenie;if(numerPanelu!=wersjaPanelu||lista.SelectedItem!=element)return;
+        var zrodlo=anulowaniePanelu=new System.Threading.CancellationTokenSource();
+        try{var dane=element.MetadanePodgladu??await Kafelki.Metadane(element,zrodlo.Token);element.MetadanePodgladu=dane;element.Utworzenie=dane.Utworzenie;if(numerPanelu!=wersjaPanelu||lista.SelectedItem!=element)return;
             if(dane.Miniatura!=null)szczegoly.Children.Insert(0,new Image {Source=dane.Miniatura,MaxHeight=200,Stretch=System.Windows.Media.Stretch.Uniform,Margin=new Thickness(0,0,0,12)});
             DodajSzczegol("Typ",element.TypTekst);DodajSzczegol("Format",element.Rozszerzenie);DodajSzczegol("Data utworzenia",element.UtworzenieTekst);DodajSzczegol("Liczba kopii",element.Kopie.ToString());
             if(element.Piksele>0)DodajSzczegol("Wymiary",element.WymiaryTekst);if(element.Sekundy>0)DodajSzczegol("Czas trwania",element.CzasTekst);
             if(dane.Klatki>0)DodajSzczegol("FPS",(dane.Klatki/1000.0).ToString("0.###"));if(dane.Bitrate>0)DodajSzczegol("Bitrate",(dane.Bitrate/1000.0).ToString("0")+" kb/s");if(dane.Czestotliwosc>0)DodajSzczegol("Sample rate",dane.Czestotliwosc+" Hz");
-        }catch(IOException){}catch(UnauthorizedAccessException){}
+        }catch(OperationCanceledException){}catch(IOException){}catch(UnauthorizedAccessException){}
     }
     Wiersz KotwicaWidoczna(){if(lista.Visibility==Visibility.Visible){var wiersz=Potomkowie(lista).OfType<DataGridRow>().FirstOrDefault(r=>r.IsVisible&&r.TransformToAncestor(lista).Transform(new Point()).Y>=0);return wiersz==null?lista.SelectedItem as Wiersz:wiersz.Item as Wiersz;}var scroll=ScrollWidoku();var rzedy=kafelki.ItemsSource as List<DaneRzedu>;if(scroll==null||rzedy==null||rzedy.Count==0)return null;int indeks=Math.Max(0,Math.Min(rzedy.Count-1,(int)scroll.VerticalOffset));return rzedy[indeks].Elementy.FirstOrDefault();}
     void PrzywrocKotwice(Wiersz element){if(element==null)return;Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{if(lista.Visibility==Visibility.Visible)lista.ScrollIntoView(element);else{var rzedy=kafelki.ItemsSource as List<DaneRzedu>;if(rzedy==null)return;int indeks=rzedy.FindIndex(r=>r.Elementy.Contains(element));var scroll=ScrollWidoku();if(scroll!=null&&indeks>=0)scroll.ScrollToVerticalOffset(indeks);}}));}

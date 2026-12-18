@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -26,6 +26,20 @@ public static class TestySkanera {
             UpsertIRezerwa(katalog,wyniki);
             MiejsceIPorzadki(katalog,wyniki);
             AnulowanieZablokowanegoOdczytu(wyniki);
+            using(var baza=new Baza(":memory:",true))
+            using(var przerwij=new CancellationTokenSource()){
+                baza.Wykonaj("CREATE TABLE proba(id INTEGER)");
+                baza.Wykonaj("BEGIN");
+                baza.Wykonaj("INSERT INTO proba VALUES(1)");
+                baza.UstawAnulowanie(przerwij.Token);
+                przerwij.CancelAfter(50);
+                bool przerwano=false;
+                try{baza.Wartosc("WITH RECURSIVE liczby(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM liczby WHERE n<100000000) SELECT sum(n) FROM liczby");}
+                catch(OperationCanceledException){przerwano=true;}
+                baza.UstawAnulowanie(CancellationToken.None);
+                baza.Wykonaj("ROLLBACK");
+                Wymagaj(przerwano&&Liczba(baza,"SELECT count(*) FROM proba")==0,"Przerwanie zapytania i wycofanie zmian");
+            }
             BezPlikowRoboczych(katalog,wyniki);
             LekkiSkan(katalog,wyniki);
         }finally{Skaner.SkrotZProbki=true;}

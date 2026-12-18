@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -22,8 +22,8 @@ public static class Skaner {
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     [DllImport("kernel32.dll",SetLastError=true)] static extern SafeWaitHandle OpenThread(uint dostep,bool dziedzicz,uint id);
     [DllImport("kernel32.dll",SetLastError=true)] static extern bool CancelSynchronousIo(SafeWaitHandle watek);
-    // Ścieżka, którą wątek skanu właśnie czyta; okno skanu pokazuje ją, gdy anulowanie czeka na Windows.
-    internal static volatile string BiezacaSciezka;
+
+
     // Anulowanie przerywa też synchroniczną operację wejścia-wyjścia, w której wątek skanu czeka na Windows
     // (otwarcie lub odczyt pliku zablokowanego przez inny program, antywirus albo sterownik).
     // Bez tego token jest sprawdzany dopiero po powrocie z wywołania systemowego, które może nie wrócić.
@@ -59,7 +59,7 @@ public static class Skaner {
     internal struct WpisFolderu {public string Nazwa,Sciezka;public int Atrybuty;public long Rozmiar;public DateTime ZapisUtc;
         public bool JestFolderem{get{return (Atrybuty&(int)FileAttributes.Directory)!=0;}}}
     // Bezpośrednie elementy folderu w jednym przebiegu systemowego wyszukiwania; te same dane, które DirectoryInfo bierze z FindFirstFile.
-    internal static List<WpisFolderu> WpisyFolderu(string sciezka){
+    internal static List<WpisFolderu> WpisyFolderu(string sciezka,CancellationToken token=default(CancellationToken)){
         string katalog=sciezka.EndsWith("\\")?sciezka:sciezka+"\\";
         // Przedrostek \\?\ tylko we wzorcu wyszukiwania; zapisywane ścieżki zostają zwykłe (C:\…), bo reszta aplikacji wymaga takiej postaci.
         string wzorzec=(katalog.Length>=248&&!katalog.StartsWith(@"\\?\")?@"\\?\"+katalog:katalog)+"*";
@@ -68,6 +68,7 @@ public static class Skaner {
         using(var uchwyt=FindFirstFileExW(wzorzec,1,out dane,0,IntPtr.Zero,2)){ // FindExInfoBasic, FIND_FIRST_EX_LARGE_FETCH
             if(uchwyt.IsInvalid){int kod=Marshal.GetLastWin32Error();if(kod==2||kod==18)return wynik;throw BladWyszukiwania(kod,sciezka);}
             do{
+                token.ThrowIfCancellationRequested();
                 if(dane.Nazwa=="."||dane.Nazwa=="..")continue;
                 wynik.Add(new WpisFolderu {Nazwa=dane.Nazwa,Sciezka=katalog+dane.Nazwa,Atrybuty=(int)dane.Atrybuty,Rozmiar=((long)dane.RozmiarWysoki<<32)|dane.RozmiarNiski,
                     ZapisUtc=DateTime.FromFileTimeUtc(((long)dane.ZapisWysoki<<32)|dane.ZapisNiski)});
@@ -117,12 +118,12 @@ public static class Skaner {
         Interlocked.Increment(ref LiczbaProbek);
         if(!Regex.IsMatch(sciezka,@"^[a-zA-Z]:\\"))throw new IOException("Wymagana jest lokalna ścieżka pliku.");
         bool wCalosci=ProbkaToCalyPlik(rozmiar);long[] pozycje=wCalosci?new[]{0L}:new[]{0L,(rozmiar-RozmiarProbki)/2,rozmiar-RozmiarProbki};
-        using(var skrot=new SHA256Cng())using(var plik=new FileStream(sciezka,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete,RozmiarProbki,FileOptions.None)){
+        using(var skrot=new SHA256Cng())using(var plik=new FileStream(sciezka,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete,1,FileOptions.None)){
             if(plik.Length!=rozmiar)throw new IOException("Rozmiar pliku zmienił się podczas odczytu próbki.");
             NiskiPriorytetOdczytu(plik);
-            byte[] bufor=new byte[RozmiarProbki];
+            byte[] bufor=new byte[(int)Math.Min(rozmiar,RozmiarProbki)];
             foreach(long pozycja in pozycje){token.ThrowIfCancellationRequested();plik.Seek(pozycja,SeekOrigin.Begin);long doOdczytu=wCalosci?rozmiar:RozmiarProbki;
-                while(doOdczytu>0){int odczyt=plik.Read(bufor,0,(int)Math.Min(bufor.Length,doOdczytu));if(odczyt<=0)throw new IOException("Nieoczekiwany koniec pliku podczas odczytu próbki.");skrot.TransformBlock(bufor,0,odczyt,null,0);Interlocked.Add(ref BajtyHashowania,odczyt);doOdczytu-=odczyt;}}
+                while(doOdczytu>0){token.ThrowIfCancellationRequested();int odczyt=plik.Read(bufor,0,(int)Math.Min(bufor.Length,doOdczytu));if(odczyt<=0)throw new IOException("Nieoczekiwany koniec pliku podczas odczytu próbki.");skrot.TransformBlock(bufor,0,odczyt,null,0);Interlocked.Add(ref BajtyHashowania,odczyt);doOdczytu-=odczyt;}}
             skrot.TransformFinalBlock(new byte[0],0,0);return BitConverter.ToString(skrot.Hash).Replace("-","").ToLowerInvariant();}
     }
     static void Zdarzenie(Baza baza,string sciezka,string rodzaj,string opis){baza.Wykonaj("INSERT INTO zdarzenia VALUES(?,?,?)",sciezka,rodzaj,opis);}
@@ -141,16 +142,17 @@ public static class Skaner {
         double czas=(DateTime.UtcNow-Program.Epoka).TotalSeconds;long licznik=0,hashowane=0,bledyHasha=0;int pominiete=0,niedostepne=0;var foldery=new Dictionary<string,StanFolderu>(StringComparer.OrdinalIgnoreCase);var stos=new Stack<string>();stos.Push(korzen);
         using(var przerwanie=new PrzerwanieIo(token))
         using(var baza=new Baza(Program.Indeks,true)){
-            bool naDysku=!Baza.WPamieci(Program.Indeks);if(naDysku){baza.Wykonaj("PRAGMA journal_mode=WAL");baza.Wykonaj("PRAGMA journal_size_limit="+LimitDziennika);}baza.Wykonaj("CREATE TEMP TABLE nowe_pliki(sciezka TEXT PRIMARY KEY,folder TEXT,rozmiar INTEGER,zmiana REAL,typ TEXT,atrybuty INTEGER,data INTEGER)");
+            bool naDysku=!Baza.WPamieci(Program.Indeks);if(naDysku){baza.Wykonaj("PRAGMA journal_mode=WAL");baza.Wykonaj("PRAGMA journal_size_limit="+LimitDziennika);}baza.Wykonaj("CREATE TEMP TABLE nowe_pliki(sciezka TEXT COLLATE NOCASE PRIMARY KEY,folder TEXT,rozmiar INTEGER,zmiana REAL,typ TEXT,atrybuty INTEGER,data INTEGER)");
             baza.Wykonaj("BEGIN IMMEDIATE");bool zatwierdzone=false;
             try {
+                baza.UstawAnulowanie(token);
                 // Zdarzenia zakresu są odtwarzane przez ten skan; stare nie mogą dalej chronić rekordów przed usunięciem ani rosnąć w nieskończoność.
                 baza.Wykonaj("DELETE FROM zdarzenia WHERE rodzaj IN('blad_odczytu_folderu','pominiety_link_lub_chmura','niskopriorytetowy_pominiety','blad_hash') AND (sciezka=? COLLATE NOCASE OR (sciezka>? COLLATE NOCASE AND sciezka<? COLLATE NOCASE))",korzen,Program.ZakresOd(korzen),Program.ZakresDo(korzen));
                 var pomiar=new PomiarSkanu();
-                while(stos.Count>0){token.ThrowIfCancellationRequested();string sciezka=stos.Pop();BiezacaSciezka=sciezka;var katalog=new DirectoryInfo(sciezka);string rodzic=sciezka.Equals(korzen,StringComparison.OrdinalIgnoreCase)?Path.GetDirectoryName(sciezka.TrimEnd('\\')):katalog.Parent.FullName;if(rodzic!=null&&rodzic.EndsWith(":"))rodzic+="\\";if(sciezka.Length==3)rodzic=null;
+                while(stos.Count>0){token.ThrowIfCancellationRequested();string sciezka=stos.Pop();var katalog=new DirectoryInfo(sciezka);string rodzic=sciezka.Equals(korzen,StringComparison.OrdinalIgnoreCase)?Path.GetDirectoryName(sciezka.TrimEnd('\\')):katalog.Parent.FullName;if(rodzic!=null&&rodzic.EndsWith(":"))rodzic+="\\";if(sciezka.Length==3)rodzic=null;
                     var stan=new StanFolderu {Sciezka=sciezka,Rodzic=rodzic,Zmiana=(katalog.LastWriteTimeUtc-Program.Epoka).TotalSeconds,Systemowy=CzySystemowy(sciezka)};foldery[sciezka]=stan;
                     List<WpisFolderu> wpisy;
-                    try{wpisy=WPlikach(()=>WpisyFolderu(sciezka));}catch(Exception blad){if(sciezka.Equals(korzen,StringComparison.OrdinalIgnoreCase))throw new IOException("Niepełny odczyt "+sciezka+". Poprzedni indeks tego zakresu zachowano. "+blad.Message,blad);Zdarzenie(baza,sciezka,"blad_odczytu_folderu",blad.Message);stan.Uwagi="Folder niedostępny przy skanie — zachowano poprzednie dane";niedostepne++;continue;}
+                    try{wpisy=WPlikach(()=>WpisyFolderu(sciezka,token));}catch(Exception blad){if(sciezka.Equals(korzen,StringComparison.OrdinalIgnoreCase))throw new IOException("Niepełny odczyt "+sciezka+". Poprzedni indeks tego zakresu zachowano. "+blad.Message,blad);Zdarzenie(baza,sciezka,"blad_odczytu_folderu",blad.Message);stan.Uwagi="Folder niedostępny przy skanie — zachowano poprzednie dane";niedostepne++;continue;}
                     foreach(var wpis in wpisy){token.ThrowIfCancellationRequested();int atrybuty=wpis.Atrybuty;bool jestFolder=wpis.JestFolderem;
                         if((atrybuty&AtrybutyPomijane)!=0){Zdarzenie(baza,wpis.Sciezka,"pominiety_link_lub_chmura","Skan aplikacji: bez przechodzenia przez linki i bez pobierania plików offline.");pominiete++;continue;}
                         if(jestFolder){if(Systemowe.Contains(wpis.Nazwa)||wpis.Sciezka.Equals(Program.Katalog.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase)||wpis.Sciezka.Equals(Program.KatalogAudytu.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase)){
@@ -162,6 +164,7 @@ public static class Skaner {
                     }
                 }
                 pomiar.Zakoncz("spis");
+                postep(korzen+" • aktualizowanie indeksu");
                 token.ThrowIfCancellationRequested();
                 // Zastępujemy wyłącznie rekordy własnego indeksu, nigdy pliki na dyskach.
                 baza.Wykonaj("DELETE FROM pliki WHERE (sciezka=? COLLATE NOCASE OR (sciezka>? COLLATE NOCASE AND sciezka<? COLLATE NOCASE)) AND sciezka NOT IN(SELECT sciezka FROM nowe_pliki) AND NOT EXISTS(SELECT 1 FROM zdarzenia z WHERE z.rodzaj IN ('niskopriorytetowy_pominiety','pominiety_link_lub_chmura','blad_odczytu_folderu') AND (pliki.sciezka=z.sciezka COLLATE NOCASE OR substr(pliki.sciezka,1,length(z.sciezka)+1)=z.sciezka||char(92)))",korzen,Program.ZakresOd(korzen),Program.ZakresDo(korzen));
@@ -174,7 +177,8 @@ public static class Skaner {
                 }
                 pomiar.Zakoncz("zapis");
                 if(hashe){
-                    baza.Wykonaj("CREATE TEMP TABLE rozmiary_do_hash AS SELECT DISTINCT p.rozmiar FROM pliki p JOIN nowe_pliki n ON p.sciezka=n.sciezka WHERE p.sha256 IS NULL AND p.rozmiar>0 AND EXISTS(SELECT 1 FROM pliki q WHERE q.rozmiar=p.rozmiar AND q.id<>p.id)");
+                    baza.Wykonaj("CREATE TEMP TABLE rozmiary_do_hash(rozmiar INTEGER PRIMARY KEY)");
+                    baza.Wykonaj("INSERT OR IGNORE INTO rozmiary_do_hash SELECT p.rozmiar FROM pliki p JOIN nowe_pliki n ON p.sciezka=n.sciezka WHERE p.sha256 IS NULL AND p.rozmiar>0 AND EXISTS(SELECT 1 FROM pliki q WHERE q.rozmiar=p.rozmiar AND q.id<>p.id)");
                     using(var pamiec=new PamiecHashy()){
                         postep(korzen+" • szybkie próbki kandydatów");
                         long bajty=Interlocked.Read(ref BajtyHashowania);
@@ -186,8 +190,9 @@ public static class Skaner {
                         pomiar.Zakoncz("sha256",Interlocked.Read(ref BajtyHashowania)-bajty);
                     }
                 }
-                if(bledyHasha>0)foldery[korzen].Uwagi="Niepotwierdzone hashe: "+bledyHasha+". Szczegóły w zdarzeniach indeksu.";if(niedostepne>0)foldery[korzen].Uwagi=(foldery[korzen].Uwagi+" Niedostępne foldery: "+niedostepne+". Szczegóły w zdarzeniach indeksu.").Trim();UpewnijTozsamosci(baza,token);pomiar.Zakoncz("tozsamosci");OdbudujDuplikaty(baza);pomiar.Zakoncz("duplikaty");OdbudujFoldery(baza,foldery,korzen,czas);pomiar.Zakoncz("foldery");OdbudujOznaczeniaDuplikatow(baza);pomiar.Zakoncz("oznaczenia");
-                token.ThrowIfCancellationRequested();baza.Wykonaj("COMMIT");zatwierdzone=true;pomiar.Zakoncz("zatwierdzenie");
+                postep(korzen+" • podsumowanie folderów i duplikatów");
+                if(bledyHasha>0)foldery[korzen].Uwagi="Niepotwierdzone hashe: "+bledyHasha+". Szczegóły w zdarzeniach indeksu.";if(niedostepne>0)foldery[korzen].Uwagi=(foldery[korzen].Uwagi+" Niedostępne foldery: "+niedostepne+". Szczegóły w zdarzeniach indeksu.").Trim();UpewnijTozsamosci(baza,token);pomiar.Zakoncz("tozsamosci");OdbudujDuplikaty(baza);pomiar.Zakoncz("duplikaty");OdbudujFoldery(baza,foldery,korzen,czas,token);pomiar.Zakoncz("foldery");OdbudujOznaczeniaDuplikatow(baza);pomiar.Zakoncz("oznaczenia");
+                baza.UstawAnulowanie(CancellationToken.None);token.ThrowIfCancellationRequested();baza.Wykonaj("COMMIT");zatwierdzone=true;pomiar.Zakoncz("zatwierdzenie");
                 try{var dysk=new DriveInfo(Path.GetPathRoot(korzen));baza.Wykonaj("INSERT OR REPLACE INTO dyski VALUES(?,?,?,?)",dysk.Name,dysk.TotalSize,dysk.TotalSize-dysk.AvailableFreeSpace,dysk.AvailableFreeSpace);}catch(IOException){}
                 try{baza.Wykonaj("DELETE FROM zdarzenia WHERE rodzaj='czas_skanu' AND sciezka=? COLLATE NOCASE",korzen);Zdarzenie(baza,korzen,"czas_skanu",pomiar.Opis());}catch(InvalidOperationException){}
                 // Indeks w pamięci nie ma dziennika na dysku ani pliku pomiarów; czasy faz zostają w komunikacie i zdarzeniu.
@@ -195,7 +200,7 @@ public static class Skaner {
                 if(naDysku)ZapiszPomiar(korzen,licznik,hashowane,pomiar);
                 return korzen+" • gotowe: "+licznik.ToString("N0")+" plików, "+hashowane.ToString("N0")+" nowych hashów, "+pominiete+" pominięć, "+bledyHasha+" błędów hashów, "+niedostepne+" niedostępnych folderów • czasy: "+pomiar.Opis();
             }catch(Exception blad){if(token.IsCancellationRequested&&!(blad is OperationCanceledException))throw new OperationCanceledException("Skan anulowany.",blad,token);throw;}
-            finally{BiezacaSciezka=null;przerwanie.Dispose();if(!zatwierdzone)try{baza.Wykonaj("ROLLBACK");}catch{} }
+            finally{if(!zatwierdzone)try{baza.UstawAnulowanie(CancellationToken.None);baza.Wykonaj("ROLLBACK");}catch{} }
         }
     }
     // Upsert wymaga SQLite >= 3.24; starszy systemowy winsqlite3.dll dostaje dotychczasowe zapytania.
@@ -264,7 +269,8 @@ public static class Skaner {
         string filtr=pelny
             ?"p.sha256 IS NULL AND p.probka IS NOT NULL AND EXISTS(SELECT 1 FROM pliki q WHERE q.rozmiar=p.rozmiar AND q.probka=p.probka AND q.id<>p.id)"
             :"p.probka IS NULL";
-        string sql="SELECT p.id,p.sciezka,p.rozmiar,p.zmiana,n.data,p.probka FROM pliki p LEFT JOIN nowe_pliki n ON n.sciezka=p.sciezka WHERE p.id>? AND p.rozmiar>0 AND p.rozmiar IN(SELECT rozmiar FROM rozmiary_do_hash) AND "+filtr+" ORDER BY p.id LIMIT 100";
+        // Kolejne partie idą po kluczu id bez ponownego sortowania pozostałych kandydatów.
+        string sql="SELECT p.id,p.sciezka,p.rozmiar,p.zmiana,n.data,p.probka FROM pliki p NOT INDEXED LEFT JOIN nowe_pliki n ON n.sciezka=p.sciezka WHERE p.id>? AND p.rozmiar>0 AND p.rozmiar IN(SELECT rozmiar FROM rozmiary_do_hash) AND "+filtr+" ORDER BY p.id LIMIT 100";
         long ostatni=0,potwierdzone=0;
         while(true){
             token.ThrowIfCancellationRequested();
@@ -273,7 +279,7 @@ public static class Skaner {
             foreach(var wiersz in kandydaci){
                 token.ThrowIfCancellationRequested();
                 ostatni=Convert.ToInt64(wiersz[0]);
-                string sciezka=(string)wiersz[1];BiezacaSciezka=sciezka;
+                string sciezka=(string)wiersz[1];
                 string skrot;
                 string[] tozsamosc=null;
                 bool obliczono;
@@ -301,13 +307,16 @@ public static class Skaner {
                     if(obliczono)hashowane++;
                     potwierdzone++;
                     postep(korzen+" • SHA-256: "+potwierdzone.ToString("N0")+" kandydatów");
-                }else baza.Wykonaj("UPDATE pliki SET probka=? WHERE id=?",skrot,ostatni);
+                }else{
+                    baza.Wykonaj("UPDATE pliki SET probka=? WHERE id=?",skrot,ostatni);
+                    if(++potwierdzone%100==0)postep(korzen+" • próbki: "+potwierdzone.ToString("N0"));
+                }
             }
         }
     }
     static void UpewnijTozsamosci(Baza baza,CancellationToken token){
         foreach(var r in baza.Zapytaj("SELECT p.id,p.sciezka,p.rozmiar,p.zmiana FROM pliki p WHERE p.sha256 IS NOT NULL AND (p.urzadzenie='0' OR p.tozsamosc='0') AND EXISTS(SELECT 1 FROM pliki q WHERE q.rozmiar=p.rozmiar AND q.sha256=p.sha256 AND q.id<>p.id)")){
-            token.ThrowIfCancellationRequested();string sciezka=(string)r[1];BiezacaSciezka=sciezka;if(!Regex.IsMatch(sciezka,@"^[a-zA-Z]:\\"))continue;
+            token.ThrowIfCancellationRequested();string sciezka=(string)r[1];if(!Regex.IsMatch(sciezka,@"^[a-zA-Z]:\\"))continue;
             try{var plik=WPlikach(()=>{var f=new FileInfo(sciezka);f.Refresh();return f;});if(plik.Length!=Convert.ToInt64(r[2])||Math.Abs((plik.LastWriteTimeUtc-Program.Epoka).TotalSeconds-Convert.ToDouble(r[3]))>0.001||((int)plik.Attributes&AtrybutyPomijane)!=0)continue;var dane=WPlikach(()=>Tozsamosc(sciezka));baza.Wykonaj("UPDATE pliki SET urzadzenie=?,tozsamosc=? WHERE id=?",dane[0],dane[1],r[0]);}catch(IOException){}catch(UnauthorizedAccessException){}
         }
     }
@@ -324,12 +333,12 @@ public static class Skaner {
         foreach(string sciezka in sumy.Keys.OrderByDescending(s=>s.Count(c=>c=='\\')).ToList()){string rodzic=rodzice[sciezka];if(!String.IsNullOrEmpty(rodzic)&&sumy.ContainsKey(rodzic))sumy[rodzic]+=sumy[sciezka];}
         baza.Wykonaj("UPDATE widok_folderow SET duplikaty=0");foreach(var para in sumy)if(para.Value>0)baza.Wykonaj("UPDATE widok_folderow SET duplikaty=? WHERE sciezka=?",para.Value,para.Key);
     }
-    static void OdbudujFoldery(Baza baza,Dictionary<string,StanFolderu> stany,string korzen,double czas){
+    static void OdbudujFoldery(Baza baza,Dictionary<string,StanFolderu> stany,string korzen,double czas,CancellationToken token){
         // Agregacja ogranicza pamięć do folderów; pliki są grupowane przez SQLite.
         foreach(var r in baza.Zapytaj("SELECT p.folder,sum(p.rozmiar),count(*),max(p.zmiana),sum(CASE WHEN typ='filmy' THEN rozmiar ELSE 0 END),sum(CASE WHEN typ='zdjecia' THEN rozmiar ELSE 0 END),sum(CASE WHEN typ='dokumenty' THEN rozmiar ELSE 0 END),sum(CASE WHEN typ='archiwa' THEN rozmiar ELSE 0 END),sum(CASE WHEN typ='inne' THEN rozmiar ELSE 0 END) FROM pliki p WHERE p.sciezka=? COLLATE NOCASE OR (p.sciezka>? COLLATE NOCASE AND p.sciezka<? COLLATE NOCASE) GROUP BY p.folder",korzen,Program.ZakresOd(korzen),Program.ZakresDo(korzen))){string f=(string)r[0];if(!stany.ContainsKey(f)){string rodzic=Path.GetDirectoryName(f);stany[f]=new StanFolderu {Sciezka=f,Rodzic=rodzic,Uwagi="Dane zachowane z pominiętego zakresu — nie odświeżono",Systemowy=CzySystemowy(f)};}var stan=stany[f];stan.Rozmiar=Convert.ToInt64(r[1]);stan.Pliki=Convert.ToInt64(r[2]);stan.Zmiana=Math.Max(stan.Zmiana,Convert.ToDouble(r[3]));for(int i=0;i<5;i++)stan.Typy[i]=Convert.ToInt64(r[i+4]);}
         foreach(var r in baza.Zapytaj("SELECT l.folder,sum(g.rozmiar) FROM lokalizacje_duplikatow l JOIN grupy_duplikatow g ON l.grupa=g.id WHERE l.sciezka=? COLLATE NOCASE OR (l.sciezka>? COLLATE NOCASE AND l.sciezka<? COLLATE NOCASE) GROUP BY l.folder",korzen,Program.ZakresOd(korzen),Program.ZakresDo(korzen)))if(stany.ContainsKey((string)r[0]))stany[(string)r[0]].Duplikaty=Convert.ToInt64(r[1]);
         // Zachowane podfoldery potrzebują całego łańcucha przodków.
-        foreach(string sciezka in stany.Keys.ToList()){string f=sciezka;while(!f.Equals(korzen,StringComparison.OrdinalIgnoreCase)){string rodzic=Path.GetDirectoryName(f.TrimEnd('\\'));if(String.IsNullOrEmpty(rodzic))break;if(rodzic.EndsWith(":"))rodzic+="\\";if(!WZakresie(rodzic,korzen))break;if(!stany.ContainsKey(rodzic))stany[rodzic]=new StanFolderu {Sciezka=rodzic,Rodzic=Path.GetDirectoryName(rodzic.TrimEnd('\\')),Uwagi="Zakres zachowany z wcześniejszego indeksu"};f=rodzic;}}
+        foreach(string sciezka in stany.Keys.ToList()){token.ThrowIfCancellationRequested();string f=sciezka;while(!f.Equals(korzen,StringComparison.OrdinalIgnoreCase)){string rodzic=Path.GetDirectoryName(f.TrimEnd('\\'));if(String.IsNullOrEmpty(rodzic))break;if(rodzic.EndsWith(":"))rodzic+="\\";if(!WZakresie(rodzic,korzen))break;if(stany.ContainsKey(rodzic))break;stany[rodzic]=new StanFolderu {Sciezka=rodzic,Rodzic=Path.GetDirectoryName(rodzic.TrimEnd('\\')),Uwagi="Zakres zachowany z wcześniejszego indeksu"};f=rodzic;}}
         foreach(var stan in stany.Values.OrderByDescending(w=>w.Sciezka.Count(c=>c=='\\')).ToList()){if(stan.Sciezka.Equals(korzen,StringComparison.OrdinalIgnoreCase)||stan.Rodzic==null||!stany.ContainsKey(stan.Rodzic))continue;var rodzic=stany[stan.Rodzic];rodzic.Rozmiar+=stan.Rozmiar;rodzic.Pliki+=stan.Pliki;rodzic.Podfoldery+=stan.Podfoldery+1;rodzic.Zmiana=Math.Max(rodzic.Zmiana,stan.Zmiana);rodzic.Duplikaty+=stan.Duplikaty;for(int i=0;i<5;i++)rodzic.Typy[i]+=stan.Typy[i];}
         var stary=baza.Zapytaj("SELECT rozmiar,pliki,podfoldery,filmy,zdjecia,dokumenty,archiwa,inne,duplikaty FROM widok_folderow WHERE sciezka=?",korzen);long[] poprzednie=new long[9];if(stary.Count>0&&Convert.ToInt64(stary[0][0])>=0)for(int i=0;i<9;i++)poprzednie[i]=Convert.ToInt64(stary[0][i]);
         baza.Wykonaj("DELETE FROM widok_folderow WHERE (sciezka=? COLLATE NOCASE OR (sciezka>? COLLATE NOCASE AND sciezka<? COLLATE NOCASE)) AND systemowy=0",korzen,Program.ZakresOd(korzen),Program.ZakresDo(korzen));

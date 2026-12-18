@@ -33,6 +33,10 @@ public static class TestyWidokow {
         try{var kafelek=Kafelki.Utworz(new Wiersz {Nazwa="a.txt",Sciezka="C:\\a.txt",Rodzaj="plik",Przyklad=true,Zmiana=1.7e9},false,w=>{},w=>{},w=>{},w=>false,210);
             TestyOperacji.Wymagaj(zbudowanychMenu==0,"Menu kafelka nie powstaje przy jego budowie, tylko przy otwarciu");}
         finally{Kafelki.MenuElementu=poprzednieMenu;}
+        {string plikProbny=System.Reflection.Assembly.GetExecutingAssembly().Location;var probne=Enumerable.Range(0,20).Select(i=>new Wiersz {Nazwa="p"+i,Sciezka=plikProbny,Rodzaj="plik",Rozmiar=100+i,Zmiana=1.7e9+i}).ToList();
+            bool anulowano=false;using(var zrodlo=new System.Threading.CancellationTokenSource()){zrodlo.Cancel();try{SortowanieElementow.UzupelnijMetadane(probne,zrodlo.Token);}catch(OperationCanceledException){anulowano=true;}}
+            TestyOperacji.Wymagaj(anulowano&&probne.All(w=>w.MetadanePodgladu==null),"Anulowanie przerywa uzupełnianie danych do sortowania po wymiarach");
+            SortowanieElementow.UzupelnijMetadane(probne,System.Threading.CancellationToken.None);TestyOperacji.Wymagaj(probne.All(w=>w.MetadanePodgladu!=null),"Równoległe uzupełnianie danych do sortowania po wymiarach obejmuje wszystkie pliki");}
         wyniki.Add("Widoki: naturalne A-Z/Z-A, format, typ, liczby, daty, wymiary, czas, foldery, krok skali i limity, sortowanie z kluczami i leniwe menu kafelka: OK");
     }
 }

@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 
-namespace MapaDyskow {
+namespace Foldex {
 // Wspólna oprawa każdego okna aplikacji: style z Interfejs.xaml, pasek tytułu w kolorach palety
 // zamiast koloru akcentu Windows oraz półprzezroczystość podczas przesuwania okna.
 public static class Oprawa {

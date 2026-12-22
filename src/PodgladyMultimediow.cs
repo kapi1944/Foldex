@@ -11,7 +11,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace MapaDyskow {
+namespace Foldex {
 // Podglądy pozycji w trybie duplikatów: miniatury zdjęć i filmów oraz przebieg (waveform) plików audio.
 // Generowane wyłącznie dla widocznych wierszy, poza wątkiem UI, z anulowaniem i ograniczoną równoległością.
 public static class PodgladyMultimediow {
@@ -76,11 +76,22 @@ public static class PodgladyMultimediow {
     static void Zapamietaj(string klucz,long rozmiar,long zmiana,ImageSource obraz){lock(blokada){LinkedListNode<Wpis> stary;if(pamiec.TryGetValue(klucz,out stary)){kolejnosc.Remove(stary);pamiec.Remove(klucz);sumaBajtow-=stary.Value.Bajty;}long bajty=Bajty(obraz);var wezel=kolejnosc.AddFirst(new Wpis {Klucz=klucz,Obraz=obraz,Rozmiar=rozmiar,Zmiana=zmiana,Bajty=bajty});pamiec[klucz]=wezel;sumaBajtow+=bajty;while(pamiec.Count>LimitPamieci||(sumaBajtow>LimitBajtow&&pamiec.Count>1)){var ostatni=kolejnosc.Last;kolejnosc.RemoveLast();pamiec.Remove(ostatni.Value.Klucz);sumaBajtow-=ostatni.Value.Bajty;}}}
 
     // Zwraca zamrożony ImageSource albo null (brak pliku, brak kodeka, plik w chmurze itp.). Nie modyfikuje pliku.
-    public static async Task<ImageSource> Pobierz(string sciezka,string typ,int kubelek,CancellationToken token){
+    public static async Task<ImageSource> Pobierz(string sciezka,string typ,int kubelek,CancellationToken token,Wiersz wpis=null){
         token.ThrowIfCancellationRequested();if(typ==null)return null;
         var pracownicy=typ=="Audio"?pracownicyAudio:pracownicyObrazow;await pracownicy.WaitAsync(token).ConfigureAwait(false);
         try{return await Task.Run(()=>{
-            token.ThrowIfCancellationRequested();FileInfo plik;try{plik=new FileInfo(sciezka);if(!plik.Exists)return null;}catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}catch(ArgumentException){return null;}catch(NotSupportedException){return null;}
+            token.ThrowIfCancellationRequested();
+            FileInfo plik;
+            try{
+                // Plik lub wolumin mógł się zmienić podczas oczekiwania na dekoder.
+                if(Nosniki.Odlaczony(sciezka))return null;
+                if(wpis==null)Nosniki.SprawdzDostep(sciezka);
+                else{
+                    if(wpis.Sciezka!=sciezka)return null;
+                    Nosniki.SprawdzElement(wpis);
+                }
+                plik=new FileInfo(sciezka);if(!plik.Exists)return null;
+            }catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}catch(ArgumentException){return null;}catch(NotSupportedException){return null;}
             // Offline/pliki tylko w chmurze: nie wymuszamy pobierania danych dla samego podglądu.
             if((plik.Attributes&FileAttributes.Offline)!=0||(((int)plik.Attributes)&0x440000)!=0)return null;
             long rozmiar=plik.Length,zmiana=plik.LastWriteTimeUtc.Ticks;string klucz=Klucz(sciezka,typ,kubelek);ImageSource gotowy;
@@ -239,7 +250,7 @@ public sealed class MiniaturaPozycji : Border {
         RenderOptions.SetBitmapScalingMode(obraz,BitmapScalingMode.HighQuality);
         plakietka=new Border {Background=Program.Kolor("#B01F1811"),CornerRadius=new CornerRadius(3),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(3),Child=etykieta,Visibility=Visibility.Collapsed,IsHitTestVisible=false};
         var siatka=new Grid();siatka.Children.Add(ikona);siatka.Children.Add(obraz);siatka.Children.Add(plakietka);Child=siatka;
-        DataContextChanged+=(s,e)=>Odswiez(true);Loaded+=(s,e)=>Odswiez(false);Unloaded+=(s,e)=>Anuluj();
+        DataContextChanged+=(s,e)=>Odswiez(true);Loaded+=(s,e)=>Odswiez(false);Unloaded+=(s,e)=>{Anuluj();biezacy=null;obraz.Source=null;ikona.Element=null;};
         SizeChanged+=(s,e)=>{if(!trwa&&biezacy!=null&&obraz.Source is BitmapSource&&PodgladyMultimediow.Kubelek(WysokoscUrzadzenia())>wczytanyKubelek)Odswiez(false);};
     }
     void Anuluj(){if(odwolanie!=null){odwolanie.Cancel();odwolanie=null;}trwa=false;}
@@ -251,10 +262,15 @@ public sealed class MiniaturaPozycji : Border {
         int kubelek=PodgladyMultimediow.Kubelek(WysokoscUrzadzenia());if(obraz.Source!=null&&kubelek<=wczytanyKubelek)return;
         Anuluj();var token=new CancellationTokenSource();odwolanie=token;trwa=true;
         try{
-            string sciezka=element.Sciezka;
-            if(element.Rodzaj=="duplikat"){long grupa=element.Grupa;sciezka=element.Reprezentant??await Task.Run(()=>ReprezentantGrupy(grupa),token.Token);if(sciezka==null||token.IsCancellationRequested||!Object.ReferenceEquals(element,biezacy))return;element.Reprezentant=sciezka;ikona.Element=new Wiersz {Rodzaj="plik",Sciezka=sciezka,Nazwa=Path.GetFileName(sciezka)};}
+            var plik=element;
+            if(element.Rodzaj=="duplikat"){
+                plik=await Task.Run(()=>ReprezentantGrupy(element,token.Token),token.Token);
+                if(plik==null||token.IsCancellationRequested||!Object.ReferenceEquals(element,biezacy))return;
+                element.Reprezentant=plik.Sciezka;ikona.Element=plik;
+            }
+            string sciezka=plik.Sciezka;
             string typ=PodgladyMultimediow.Typ(sciezka);if(typ==null)return;
-            var wynik=await PodgladyMultimediow.Pobierz(sciezka,typ,kubelek,token.Token);
+            var wynik=await PodgladyMultimediow.Pobierz(sciezka,typ,kubelek,token.Token,plik);
             if(token.IsCancellationRequested||!Object.ReferenceEquals(element,biezacy)||wynik==null)return;
             obraz.Source=wynik;wczytanyKubelek=typ=="Audio"?int.MaxValue:kubelek;ikona.Visibility=Visibility.Collapsed;
             ToolTip=Path.GetFileName(sciezka)+(typ=="Audio"?"\nPrzebieg audio (amplituda szczytowa)":"");
@@ -262,11 +278,24 @@ public sealed class MiniaturaPozycji : Border {
         }catch(OperationCanceledException){}catch(IOException){}catch(UnauthorizedAccessException){}catch(COMException){}
         finally{if(Object.ReferenceEquals(odwolanie,token)){odwolanie=null;trwa=false;}token.Dispose();}
     }
-    // Pierwsza dostępna lokalizacja grupy duplikatów (te same bajty, więc dowolna kopia daje ten sam podgląd).
-    public static string ReprezentantGrupy(long grupa){
-        List<object[]> wiersze;using(var baza=new Baza(Program.Indeks,false))wiersze=baza.Zapytaj("SELECT sciezka FROM lokalizacje_duplikatow WHERE grupa=? ORDER BY sciezka LIMIT 5",grupa);
-        string pierwsza=null;foreach(var r in wiersze){string sciezka=Convert.ToString(r[0]);if(pierwsza==null)pierwsza=sciezka;try{if(File.Exists(sciezka))return sciezka;}catch(IOException){}catch(UnauthorizedAccessException){}}
-        return pierwsza;
+    // Po odłączeniu dysku próbujemy pozostałych kopii. Sam numer grupy może zmienić się po skanie.
+    internal static Wiersz ReprezentantGrupy(Wiersz grupa,CancellationToken token){
+        using(var baza=new Baza(Program.Indeks,false)){
+            baza.UstawAnulowanie(token);
+            for(int od=0;;od+=16){
+                var wiersze=baza.Zapytaj("SELECT p.sciezka,p.rozmiar,p.zmiana,p.typ,p.sha256 FROM lokalizacje_duplikatow l "+
+                    "JOIN pliki p ON p.sciezka=l.sciezka WHERE l.grupa=? AND p.sha256=? AND p.rozmiar=? "+
+                    "ORDER BY CASE WHEN l.sciezka=? THEN 0 ELSE 1 END,l.sciezka LIMIT 16 OFFSET ?",grupa.Grupa,grupa.Hash,grupa.Rozmiar,grupa.Reprezentant,od);
+                foreach(var wiersz in wiersze){
+                    token.ThrowIfCancellationRequested();
+                    var plik=Program.Plik(wiersz);
+                    if(Nosniki.Odlaczony(plik.Sciezka))continue;
+                    try{Nosniki.SprawdzElement(plik);return plik;}
+                    catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}catch(NotSupportedException){}
+                }
+                if(wiersze.Count<16)return null;
+            }
+        }
     }
 }
 }

@@ -7,7 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace MapaDyskow {
+namespace Foldex {
 public sealed partial class OknoGlowne {
     public void TestujIkony(string zrzuty){
         string katalog=Path.Combine(zrzuty,"fixture-ikon");Directory.CreateDirectory(katalog);Directory.CreateDirectory(Path.Combine(katalog,"Folder"));

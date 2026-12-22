@@ -7,7 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 
-namespace LauncherMapy {
+namespace LauncherFoldex {
 public static class ProgramLaunchera {
     [STAThread] public static int Main(string[] argumenty){
         string repo=Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar)).FullName;
@@ -19,7 +19,7 @@ public static class ProgramLaunchera {
             var okno=new OknoLaunchera(aplikacja,wydanie,ustawienia);
             aplikacja.Dispatcher.BeginInvoke(new Action(()=>{if(argumenty.Length==1&&argumenty[0]=="--ustawienia")okno.PokazUstawienia();else okno.Uruchom();}));
             aplikacja.Run();return 0;
-        }catch(Exception blad){MessageBox.Show(blad.Message,"Mapa dysków — launcher",MessageBoxButton.OK,MessageBoxImage.Error);return 1;}
+        }catch(Exception blad){MessageBox.Show(blad.Message,"Foldex — launcher",MessageBoxButton.OK,MessageBoxImage.Error);return 1;}
     }
 }
 sealed class OknoLaunchera {
@@ -28,9 +28,9 @@ sealed class OknoLaunchera {
     bool trwa;
     public OknoLaunchera(Application aplikacja,WydanieLokalne wydanie,UstawieniaLaunchera ustawienia){
         this.aplikacja=aplikacja;this.wydanie=wydanie;this.ustawienia=ustawienia;
-        okno=new Window {Title="Mapa dysków",Width=580,Height=275,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterScreen,Background=Brush("#141B26"),Foreground=Brushes.White,FontFamily=new FontFamily("Segoe UI")};
+        okno=new Window {Title="Foldex",Width=580,Height=275,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterScreen,Background=Brush("#141B26"),Foreground=Brushes.White,FontFamily=new FontFamily("Segoe UI")};
         var panel=new StackPanel {Margin=new Thickness(24)};okno.Content=panel;
-        panel.Children.Add(new TextBlock {Text="MAPA DYSKÓW",FontSize=21,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,0,0,14)});
+        panel.Children.Add(new TextBlock {Text="FOLDEX",FontSize=21,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,0,0,14)});
         opis=new TextBlock {Text="Przygotowanie aplikacji…",TextWrapping=TextWrapping.Wrap,FontSize=14,Foreground=Brush("#CBD5E6"),Margin=new Thickness(0,0,0,16)};panel.Children.Add(opis);
         postep=new ProgressBar {IsIndeterminate=true,Height=5,Margin=new Thickness(0,0,0,16)};panel.Children.Add(postep);
         var automatycznie=new CheckBox {Content="Automatycznie buduj po zmianach źródeł",IsChecked=ustawienia.AutomatycznieBuduj,Foreground=Brushes.White,Margin=new Thickness(0,0,0,16)};

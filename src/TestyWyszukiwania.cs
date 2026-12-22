@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 
-namespace MapaDyskow {
+namespace Foldex {
 // Wyszukiwanie zaawansowane na sztucznych plikach: warunki I/LUB, zakresy dat i rozmiarów, rodzaje, wzorce, duplikaty z indeksu, sortowanie, limit, anulowanie.
 public static class TestyWyszukiwania {
     static void Wymagaj(bool warunek,string opis){TestyOperacji.Wymagaj(warunek,"Wyszukiwanie: "+opis);}
@@ -52,6 +52,13 @@ public static class TestyWyszukiwania {
         long lokalizacje;using(var baza=new Baza(Program.Indeks,false))lokalizacje=Convert.ToInt64(baza.Wartosc("SELECT count(*) FROM lokalizacje_duplikatow WHERE (sciezka>? COLLATE NOCASE AND sciezka<? COLLATE NOCASE)",Program.ZakresOd(zrodla),Program.ZakresDo(zrodla)));
         var duplikaty=Szukaj(zrodla,true,W("Duplikat","jest w grupie duplikatów"));Wymagaj(lokalizacje>0&&duplikaty.Count(w=>File.Exists(w.Sciezka))<=lokalizacje&&duplikaty.Count>0&&duplikaty.All(w=>w.Duplikat),"warunek duplikatu z indeksu");
         var foldery=Szukaj(Path.GetDirectoryName(zrodla),true,W("Nazwa","jest równa",Path.GetFileName(zrodla)),W("Rozmiar","większy niż","1","","B"));Wymagaj(foldery.Count==1&&foldery[0].RozmiarZIndeksu,"rozmiar folderu z ostatniego skanu");
+        using(var indeks=new ZrodloIndeksu(new[]{zrodla},true)){
+            var zmieniony=duplikaty.First();
+            zmieniony.Rozmiar++;
+            Wymagaj(!indeks.JestDuplikatem(zmieniony),"Zmiana rozmiaru unieważnia duplikat w wyszukiwaniu");
+            zmieniony.Rozmiar--;zmieniony.Zmodyfikowano=zmieniony.Zmodyfikowano.AddSeconds(1);
+            Wymagaj(!indeks.JestDuplikatem(zmieniony),"Zmiana daty unieważnia duplikat w wyszukiwaniu");
+        }
         wyniki.Add("Wyszukiwanie zaawansowane: warunki I/LUB, daty, rozmiary, rodzaje, wzorce, duplikaty, sortowanie, limit, CSV: OK");
     }
 }

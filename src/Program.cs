@@ -20,15 +20,14 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
-namespace MapaDyskow {
+namespace Foldex {
 public static class Program {
     // Tryb testowy: okna stoją poza ekranem, żeby nie przechwytywały kliknięć osoby pracującej przy komputerze w trakcie testów.
     public static bool TrybTestowy;
-    // Zwykłe uruchomienie: indeks i pamięć skrótów w RAM, bez miniatur i pomiarów na dysku. Na dysk trafia tylko wyglad.json.
-    // Tryby testowe (--test…, --zrzuty) zostają przy plikach w katalogu aplikacji, na których pracują runnery i launcher.
-    public static bool BezPlikowRoboczych;
+    // Pusta instalacja zaczyna bez katalogu danych. Pierwszy skan przełącza ją na trwały indeks.
+    public static volatile bool BezPlikowRoboczych;
     public static string PlikIndeksu;
-    public static readonly string IndeksWPamieci=Baza.BazaWPamieci("mapadyskow-indeks");
+    public static readonly string IndeksWPamieci=Baza.BazaWPamieci("foldex-indeks");
     public static void PozaEkranem(Window okno){
         if(!TrybTestowy||okno==null)return;
         okno.WindowStartupLocation=WindowStartupLocation.Manual;
@@ -59,15 +58,21 @@ public static class Program {
     }
     public static TextBlock Tekst(string tekst,int wielkosc,string kolor){return new TextBlock {Text=tekst,FontSize=wielkosc,Foreground=Kolor(kolor),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,4,0,4)};}
     // Tekst w komórce wyśrodkowany pionowo — wiersze z miniaturami są wyższe niż sam tekst.
-    public static Style TekstWysrodkowany(){var styl=new Style(typeof(TextBlock));styl.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center));styl.Setters.Add(new Setter(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis));return styl;}
+    public static Style TekstWysrodkowany(bool doLewej=false){var styl=new Style(typeof(TextBlock));styl.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center));if(!doLewej){styl.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center));styl.Setters.Add(new Setter(TextBlock.TextAlignmentProperty,TextAlignment.Center));}styl.Setters.Add(new Setter(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis));return styl;}
     public static Button Przycisk(string tekst,Action akcja){var przycisk=new Button {Content=tekst,Margin=new Thickness(3),Padding=new Thickness(10,7,10,7),Background=Kolor("#41331F"),Foreground=Brushes.White,BorderBrush=Kolor("#634D33")};przycisk.Click+=(s,e)=>akcja();return przycisk;}
-    public static Wiersz Folder(object[] r){var w=new Wiersz {Sciezka=(string)r[0],Nazwa=(string)r[1],Rozmiar=Convert.ToInt64(r[2]),Pliki=Convert.ToInt64(r[3]),Podfoldery=Convert.ToInt64(r[4]),Zmiana=Convert.ToDouble(r[5]),Duplikaty=Convert.ToInt64(r[11]),Sygnal=Convert.ToInt64(r[12])!=0,Systemowy=Convert.ToInt64(r[13])!=0,Uwagi=Convert.ToString(r[14]),Rodzaj="folder",WIndeksie=true};for(int i=0;i<5;i++)w.Typy[i]=Convert.ToInt64(r[i+6]);w.Oznaczenia=Tagi(w);return w;}
-    public static Wiersz Plik(object[] r){return new Wiersz {Sciezka=(string)r[0],Nazwa=Path.GetFileName((string)r[0]),Rozmiar=Convert.ToInt64(r[1]),Zmiana=Convert.ToDouble(r[2]),Rodzaj="plik",WIndeksie=true,Hash=Convert.ToString(r[4]),Oznaczenia=Convert.ToString(r[3])};}
+    public static Wiersz Folder(object[] r){var w=new Wiersz {Sciezka=(string)r[0],Nazwa=(string)r[1],Rozmiar=Convert.ToInt64(r[2]),Pliki=Convert.ToInt64(r[3]),Podfoldery=Convert.ToInt64(r[4]),Zmiana=Convert.ToDouble(r[5]),Duplikaty=Convert.ToInt64(r[11]),Sygnal=Convert.ToInt64(r[12])!=0,Systemowy=Convert.ToInt64(r[13])!=0,Uwagi=Convert.ToString(r[14]),Rodzaj="folder",WIndeksie=true};for(int i=0;i<5;i++)w.Typy[i]=Convert.ToInt64(r[i+6]);w.Oznaczenia=(Nosniki.Odlaczony(w.Sciezka)?"Odłączony · ":"")+Tagi(w);return w;}
+    public static Wiersz Plik(object[] r){return new Wiersz {Sciezka=(string)r[0],Nazwa=Path.GetFileName((string)r[0]),Rozmiar=Convert.ToInt64(r[1]),Zmiana=Convert.ToDouble(r[2]),Rodzaj="plik",WIndeksie=true,Hash=Convert.ToString(r[4]),Oznaczenia=(Nosniki.Odlaczony((string)r[0])?"Odłączony · ":"")+Convert.ToString(r[3])};}
     public static Wiersz Grupa(object[] r){return new Wiersz {Grupa=Convert.ToInt64(r[0]),Hash=(string)r[1],Nazwa="Identyczna zawartość · "+((string)r[1]).Substring(0,12),Sciezka="SHA-256: "+r[1],Rozmiar=Convert.ToInt64(r[2]),Pliki=Convert.ToInt64(r[3]),Zajete=Convert.ToInt64(r[5]),Potencjal=Convert.ToInt64(r[6]),Niepewne=Convert.ToInt64(r[7]),Rodzaj="duplikat",Oznaczenia=Convert.ToInt64(r[7])>0?"TOŻSAMOŚĆ DO WERYFIKACJI":"POTWIERDZONY SHA-256"};}
     public static string Tagi(Wiersz w){var tagi=new List<string>();if(w.Systemowy)tagi.Add("SYSTEMOWY — NIE RUSZAĆ");if(w.Rozmiar<0)tagi.Add("NIEPRZESKANOWANY");if(w.Rozmiar>=Ustawienia.bardzoDuzyFolderGiB*1073741824L)tagi.Add("BARDZO DUŻY");else if(w.Rozmiar>=Ustawienia.duzyFolderGiB*1073741824L)tagi.Add("DUŻY FOLDER");if(Regex.IsMatch(w.Nazwa,@"telefon|fona|redmi|samsung|dcim|camera|zgryw",RegexOptions.IgnoreCase))tagi.Add("ZGRYW TELEFONU");if(w.Sygnal)tagi.Add("BACKUP / ARCHIWUM");if(w.Rozmiar>0&&w.Typy[0]>w.Rozmiar*0.6)tagi.Add("DUŻO FILMÓW");if(w.Rozmiar>0&&w.Typy[1]>w.Rozmiar*0.6)tagi.Add("DUŻO ZDJĘĆ");if(w.Duplikaty>0)tagi.Add("POTENCJALNE DUPLIKATY");if(w.Zmiana>0&&Epoka.AddSeconds(w.Zmiana)<DateTime.UtcNow.AddDays(-Ustawienia.stareDaneDni))tagi.Add("STARE DANE");if(!String.IsNullOrEmpty(w.Uwagi))tagi.Add("WYMAGA UWAGI");if(w.Sygnal||w.Duplikaty>0)tagi.Add("DO PRZEJRZENIA");return String.Join(" · ",tagi);}
-    public static void Eksplorator(string sciezka){try{if(!Regex.IsMatch(sciezka,@"^[a-zA-Z]:\\"))throw new InvalidOperationException("Wymagana jest pełna ścieżka lokalna.");string folder=sciezka;if(!Directory.Exists(folder))throw new IOException("Folder nie jest obecnie dostępny. Indeks jest zapisem audytu.");if(folder.EndsWith("\\"))folder+=".";Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\""+folder+"\""){UseShellExecute=true});}catch(Exception blad){MessageBox.Show(blad.Message,"Otwieranie folderu");}}
+    public static void Eksplorator(string sciezka){try{if(!Regex.IsMatch(sciezka,@"^[a-zA-Z]:\\"))throw new InvalidOperationException("Wymagana jest pełna ścieżka lokalna.");Nosniki.SprawdzDostep(sciezka);string folder=sciezka;if(!Directory.Exists(folder))throw new IOException("Folder nie jest obecnie dostępny. Indeks jest zapisem audytu.");if(folder.EndsWith("\\"))folder+=".";Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\""+folder+"\""){UseShellExecute=true});}catch(Exception blad){MessageBox.Show(blad.Message,"Otwieranie folderu");}}
+    // Kosz systemu Windows — tam można przywrócić pliki usunięte z poziomu systemu.
+    public static void Kosz(){try{Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"shell:RecycleBinFolder"){UseShellExecute=true});}catch(Exception blad){MessageBox.Show(blad.Message,"Kosz");}}
     public static void Kopiuj(string sciezka){try{Clipboard.SetText(sciezka);}catch(Exception blad){MessageBox.Show(blad.Message,"Schowek");}}
-    [STAThread] public static int Main(string[] argumenty){AppDomain.CurrentDomain.UnhandledException+=(s,e)=>File.WriteAllText(Path.Combine(Katalog,"blad-krytyczny.log"),Convert.ToString(e.ExceptionObject),Encoding.UTF8);try{
+    static void ZapiszBlad(string plik,object blad){
+        try{File.AppendAllText(Path.Combine(Katalog,plik),DateTime.UtcNow.ToString("o")+" "+blad+Environment.NewLine,Encoding.UTF8);}
+        catch(IOException){}catch(UnauthorizedAccessException){}
+    }
+    [STAThread] public static int Main(string[] argumenty){AppDomain.CurrentDomain.UnhandledException+=(s,e)=>ZapiszBlad("blad-krytyczny.log",e.ExceptionObject);try{
         if(argumenty.Length>0&&argumenty[0].StartsWith("--test",StringComparison.Ordinal)||argumenty.Length>0&&argumenty[0]=="--zrzuty"){TrybTestowy=true;
             // Każde okno (także dialogi i okna podrzędne) trafia poza ekran przy wczytaniu.
             EventManager.RegisterClassHandler(typeof(Window),FrameworkElement.LoadedEvent,new RoutedEventHandler((s,e)=>PozaEkranem(s as Window)));
@@ -78,133 +83,185 @@ public static class Program {
         PlikIndeksu=Indeks=Path.GetFullPath(Path.Combine(Katalog,Ustawienia.plikBazy));if(!Indeks.StartsWith(Path.GetFullPath(Katalog).TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Baza aplikacji musi być osobną kopią w jej katalogu. Oryginalne bazy poza aplikacją są chronione.");
         KatalogAudytu="";string plikPochodzenia=Path.Combine(Katalog,"dane","pochodzenie.json");
         if(File.Exists(plikPochodzenia)){var pochodzenie=Json.Deserialize<Dictionary<string,object>>(File.ReadAllText(plikPochodzenia,Encoding.UTF8));KatalogAudytu=Path.GetFullPath(Path.Combine(Katalog,Convert.ToString(pochodzenie["katalog_wynikow_audytu"])));if(Indeks.Equals(Path.GetFullPath(Path.Combine(Katalog,Convert.ToString(pochodzenie["oryginalny_indeks"]))),StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Oryginalny indeks audytu jest chroniony. Użyj osobnej kopii aplikacji.");}
-        BezPlikowRoboczych=!TrybTestowy;
+        SprawdzPlikIndeksu();
+        BezPlikowRoboczych=!TrybTestowy&&!File.Exists(PlikIndeksu);
         if(BezPlikowRoboczych){Indeks=IndeksWPamieci;Baza.UtworzPustyIndeks(Indeks);}
         else if(!File.Exists(Indeks))Baza.UtworzPustyIndeks(Indeks);
         if(argumenty.Length>0&&argumenty[0]=="--test"){SprawdzIndeks();return 0;}
         if(argumenty.Length>0&&argumenty[0]=="--testy"){Testy.Uruchom();return 0;}
         if(argumenty.Length>1&&(argumenty[0]=="--test-skan"||argumenty[0]=="--test-anuluj")){var token=new CancellationTokenSource();bool anuluj=argumenty[0]=="--test-anuluj";try{var wynik=Skaner.Skanuj(argumenty[1],true,token.Token,s=>{if(anuluj)token.Cancel();});File.WriteAllText(Path.Combine(Katalog,"test-skan.json"),Json.Serialize(wynik),Encoding.UTF8);}catch(OperationCanceledException){if(!anuluj)throw;File.WriteAllText(Path.Combine(Katalog,"test-anuluj.json"),"{\"anulowano\":true}",Encoding.UTF8);}return 0;}
+        if(!TrybTestowy){
+            Kafelki.Wczytaj();
+            if(!BezPlikowRoboczych){
+                try{Skaner.PrzywrocWyniki();}
+                catch(InvalidOperationException blad){throw new IOException("Nie udało się otworzyć zapisanego indeksu. Sprawdź plik i uprawnienia do katalogu danych. "+blad.Message,blad);}
+            }
+        }
+        if((argumenty.Length==2&&argumenty[0]=="--proba-zapisu")||(argumenty.Length==1&&argumenty[0]=="--proba-odczytu")){
+            if(argumenty.Length==2)Skaner.Skanuj(argumenty[1],true,CancellationToken.None,s=>{});
+            using(var baza=new Baza(Indeks,false)){
+                var raport=new {pliki=baza.Wartosc("SELECT count(*) FROM pliki"),grupy=baza.Wartosc("SELECT count(*) FROM grupy_duplikatow"),
+                    lokalizacje=baza.Wartosc("SELECT count(*) FROM lokalizacje_duplikatow"),skany=Skaner.LiczbaSkanow,probki=Skaner.LiczbaProbek,
+                    hashe=Skaner.LiczbaHashowan,integralnosc=baza.Wartosc("PRAGMA quick_check")};
+                File.WriteAllText(Path.Combine(Katalog,"proba-trwalosci.json"),Json.Serialize(raport),Encoding.UTF8);
+            }
+            return 0;
+        }
         var aplikacja=new Application();aplikacja.ShutdownMode=ShutdownMode.OnMainWindowClose;SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         var okno=new OknoGlowne();aplikacja.MainWindow=okno.Okno;Oprawa.Zarejestruj();
-        aplikacja.DispatcherUnhandledException+=(s,e)=>{File.AppendAllText(Path.Combine(Katalog,"bledy.log"),DateTime.UtcNow.ToString("o")+" "+e.Exception+Environment.NewLine);if(argumenty.Length==0)MessageBox.Show(e.Exception.Message,"Mapa dysków — błąd");e.Handled=true;};
+        aplikacja.DispatcherUnhandledException+=(s,e)=>{ZapiszBlad("bledy.log",e.Exception);if(argumenty.Length==0)MessageBox.Show(e.Exception.Message,"Foldex — błąd");e.Handled=true;};
         if(argumenty.Length>1&&argumenty[0]=="--zrzuty"){aplikacja.DispatcherUnhandledException+=(s,e)=>{throw new InvalidOperationException("Test UI",e.Exception);};okno.ZapiszZrzuty(argumenty[1]);return 0;}
+        if(!TrybTestowy){
+            okno.ObserwujNosniki();
+            EventHandler start=null;
+            start=(s,e)=>{okno.Okno.ContentRendered-=start;okno.UruchomProfilStartowy();};
+            okno.Okno.ContentRendered+=start;
+        }
         aplikacja.Run(okno.Okno);return 0;
-    }catch(Exception blad){File.WriteAllText(Path.Combine(Katalog,"blad-uruchomienia.log"),blad.ToString(),Encoding.UTF8);if(argumenty.Length==0)MessageBox.Show(blad.Message,"Nie można uruchomić Mapy dysków");return 1;}}
+    }catch(Exception blad){ZapiszBlad("blad-uruchomienia.log",blad);if(argumenty.Length==0)MessageBox.Show(blad.Message,"Nie można uruchomić aplikacji Foldex");return 1;}}
+    static void SprawdzPlikIndeksu(){
+        if(!String.Equals(Path.GetExtension(PlikIndeksu),".sqlite",StringComparison.OrdinalIgnoreCase)||
+           String.Equals(PlikIndeksu,Path.Combine(Katalog,"dane","hashe.sqlite"),StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Indeks musi być osobnym plikiem SQLite aplikacji.");
+        foreach(string koniec in new[]{"","-journal","-wal","-shm"}){
+            for(string plik=PlikIndeksu+koniec;plik!=null&&!plik.Equals(Katalog.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);plik=Path.GetDirectoryName(plik)){
+                try{if((File.GetAttributes(plik)&FileAttributes.ReparsePoint)!=0)throw new IOException("Ścieżka indeksu zawiera dowiązanie.");}
+                catch(FileNotFoundException){}catch(DirectoryNotFoundException){}
+            }
+        }
+    }
+    internal static void ZapewnijZapis(){
+        if(TrybTestowy)return;
+        SprawdzPlikIndeksu();
+        if(File.Exists(PlikIndeksu)&&(File.GetAttributes(PlikIndeksu)&FileAttributes.ReadOnly)!=0)
+            throw new IOException("Indeks jest tylko do odczytu. Nie zapisano zmian.");
+        if(!BezPlikowRoboczych)return;
+        if(!File.Exists(PlikIndeksu))Baza.UtworzPustyIndeks(PlikIndeksu);
+        using(var baza=new Baza(PlikIndeksu,true))baza.Wartosc("SELECT id FROM pliki LIMIT 1");
+        Indeks=PlikIndeksu;
+        BezPlikowRoboczych=false;
+    }
     static void SprawdzIndeks(){using(var baza=new Baza(Indeks,false)){var wynik=new Dictionary<string,object>();wynik["pliki"]=baza.Wartosc("SELECT count(*) FROM pliki");wynik["foldery"]=baza.Wartosc("SELECT count(*) FROM widok_folderow");wynik["duplikaty"]=baza.Wartosc("SELECT count(*) FROM grupy_duplikatow");wynik["potencjal"]=baza.Wartosc("SELECT sum(potencjal) FROM grupy_duplikatow");var zegar=Stopwatch.StartNew();var wiersze=baza.Zapytaj("SELECT "+KolumnyFolderu+" FROM widok_folderow WHERE systemowy=0 ORDER BY rozmiar DESC LIMIT 200");wynik["czas_strony_ms"]=zegar.ElapsedMilliseconds;wynik["wiersze_strony"]=wiersze.Count;wynik["pierwszy_folder"]=wiersze.Count==0?null:Folder(wiersze[0]).Sciezka;wynik["integralnosc"]=baza.Wartosc("PRAGMA quick_check");if(Convert.ToString(wynik["integralnosc"])!="ok")throw new Exception("Niepoprawny indeks.");File.WriteAllText(Path.Combine(Katalog,"test-indeks.json"),Json.Serialize(wynik),Encoding.UTF8);}}
 }
 public sealed partial class OknoGlowne {
-    public Window Okno;DataGrid lista;TreeView drzewo;ListBox sekcje;StackPanel szczegoly;TextBox szukaj,sciezkaWidoku;TextBlock naglowek,stan,numer,opis;CheckBox systemowe;Button poprzednia,nastepna;DispatcherTimer opoznienie;int strona,wersja;string tryb="Największe foldery",folder="";bool zajety,gotowe,zamykanie;HashSet<int> stronyLokalizacji=new HashSet<int>();CancellationTokenSource anulowanie;List<Wiersz> ostatnie=new List<Wiersz>();
+    public Window Okno;DataGrid lista;TreeView drzewo;ListBox sekcje;StackPanel szczegoly;TextBox szukaj;TextBlock naglowek,stan,numer,opis;CheckBox systemowe;Button poprzednia,nastepna;DispatcherTimer opoznienie;int strona,wersja;string tryb="Największe foldery",folder="";bool zajety,gotowe,zamykanie;HashSet<int> stronyLokalizacji=new HashSet<int>();CancellationTokenSource anulowanie;List<Wiersz> ostatnie=new List<Wiersz>();
     string[] nazwySekcji={"Największe foldery","Największe pliki","Zgrywy telefonów","Filmy","Zdjęcia","Archiwa i backupy","Potwierdzone duplikaty","Foldery wymagające uwagi","Potencjalnie odzyskiwane miejsce"};
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr okno,int atrybut,ref int wartosc,int rozmiar);
-    public OknoGlowne(){using(var strumien=Assembly.GetExecutingAssembly().GetManifestResourceStream("Interfejs.xaml"))Okno=(Window)XamlReader.Load(strumien);Program.Zasoby=Okno.Resources;lista=Kontrolka<DataGrid>("Lista");drzewo=Kontrolka<TreeView>("Drzewo");sekcje=Kontrolka<ListBox>("Sekcje");szczegoly=Kontrolka<StackPanel>("Szczegoly");szukaj=Kontrolka<TextBox>("Szukaj");sciezkaWidoku=Kontrolka<TextBox>("SciezkaWidoku");naglowek=Kontrolka<TextBlock>("Naglowek");stan=Kontrolka<TextBlock>("Stan");numer=Kontrolka<TextBlock>("NumerStrony");opis=Kontrolka<TextBlock>("OpisWidoku");systemowe=Kontrolka<CheckBox>("PokazSystemowe");poprzednia=Kontrolka<Button>("Poprzednia");nastepna=Kontrolka<Button>("Nastepna");
+    public OknoGlowne(){using(var strumien=Assembly.GetExecutingAssembly().GetManifestResourceStream("Interfejs.xaml"))Okno=(Window)XamlReader.Load(strumien);Program.Zasoby=Okno.Resources;lista=Kontrolka<DataGrid>("Lista");drzewo=Kontrolka<TreeView>("Drzewo");sekcje=Kontrolka<ListBox>("Sekcje");szczegoly=Kontrolka<StackPanel>("Szczegoly");szukaj=Kontrolka<TextBox>("Szukaj");naglowek=Kontrolka<TextBlock>("Naglowek");stan=Kontrolka<TextBlock>("Stan");numer=Kontrolka<TextBlock>("NumerStrony");opis=Kontrolka<TextBlock>("OpisWidoku");systemowe=Kontrolka<CheckBox>("PokazSystemowe");poprzednia=Kontrolka<Button>("Poprzednia");nastepna=Kontrolka<Button>("Nastepna");
         sekcje.ItemsSource=nazwySekcji;systemowe.IsChecked=Program.Ustawienia.domyslniePokazSystemowe;sekcje.SelectionChanged+=(s,e)=>{if(!gotowe||przywracanie||sekcje.SelectedItem==null)return;if(edycjaNazwy!=null&&!ZatwierdzNazwe())return;ZapamietajStan();tryb=Convert.ToString(sekcje.SelectedItem);folder="";strona=0;historia.Dodaj(StanWidoku());PrzyciskiHistorii();OdswiezListe();};
-        opoznienie=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(350)};opoznienie.Tick+=(s,e)=>{opoznienie.Stop();strona=0;OdswiezListe();};szukaj.TextChanged+=(s,e)=>{if(gotowe){opoznienie.Stop();opoznienie.Start();}};
+        opoznienie=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(350)};opoznienie.Tick+=(s,e)=>{opoznienie.Stop();strona=0;OdswiezListe();};PrzygotujPasek();
         systemowe.Click+=(s,e)=>{strona=0;OdswiezListe();};poprzednia.Click+=(s,e)=>{if(strona>0){strona--;OdswiezListe();}};nastepna.Click+=(s,e)=>{strona++;OdswiezListe();};
-        lista.SelectionChanged+=(s,e)=>{var wybrany=lista.SelectedItem as Wiersz;PokazInformacjeZaznaczenia();};lista.MouseDoubleClick+=(s,e)=>{var w=lista.SelectedItem as Wiersz;if(w==null)return;if(w.Rodzaj=="folder")OtworzFolder(w.Sciezka);else if(w.Rodzaj=="duplikat")Porownaj(w);else OtworzElement(w);};
+        lista.MouseDoubleClick+=(s,e)=>{var w=lista.SelectedItem as Wiersz;if(w==null)return;if(w.Rodzaj=="folder")OtworzFolder(w.Sciezka);else if(w.Rodzaj=="duplikat")Porownaj(w);else OtworzElement(w);};
 
-        Kontrolka<Button>("PorownajWybrane").Click+=(s,e)=>PorownajWybrany();Kontrolka<Button>("Odswiez").Click+=(s,e)=>OknoSkanowania();
+        Kontrolka<Button>("PorownajWybrane").Click+=(s,e)=>PorownajWybrany();Kontrolka<Button>("Kosz").Click+=(s,e)=>Program.Kosz();Kontrolka<Button>("Odswiez").Click+=(s,e)=>OknoSkanowania();
         Okno.SourceInitialized+=(s,e)=>{int wartosc=1;try{DwmSetWindowAttribute(new WindowInteropHelper(Okno).Handle,20,ref wartosc,4);}catch{}};
         Okno.Closing+=(s,e)=>{if(zajety){if(MessageBox.Show("Przerwać skan i zamknąć aplikację? Nieukończony zakres zostanie wycofany w indeksie.","Trwa skan",MessageBoxButton.YesNo)!=MessageBoxResult.Yes){e.Cancel=true;return;}zamykanie=true;if(anulowanie!=null)anulowanie.Cancel();}};
         PrzygotujKafelki();PrzygotujPrzeciaganie();ZaladujDyski();PrzygotujNawigacje();PrzygotujMiejsceAplikacji();gotowe=true;sekcje.SelectedIndex=0;
     }
     T Kontrolka<T>(string nazwa) where T:class{return Okno.FindName(nazwa) as T;}
-    public void OtworzFolder(string sciezka){Nawiguj(sciezka);}
-    async void ZaladujDyski(){try{var dyski=await Task.Run(()=>DriveInfo.GetDrives().Where(d=>d.DriveType==DriveType.Fixed||d.DriveType==DriveType.Removable).Select(d=>d.Name).ToArray());drzewo.Items.Clear();foreach(string sciezka in dyski)drzewo.Items.Add(Wezel(sciezka,sciezka.TrimEnd('\\'),false));}catch(Exception blad){stan.Text=blad.Message;}}
+    public void OtworzFolder(string sciezka){
+        if(!Nosniki.Dostepny(sciezka)){stan.Text="Dysk odłączony lub zmieniony. Dostępne są zapisane wyniki.";return;}
+        Nawiguj(sciezka);
+    }
+    async void ZaladujDyski(){try{var dyski=await Task.Run(()=>DriveInfo.GetDrives().Where(d=>d.DriveType==DriveType.Fixed||d.DriveType==DriveType.Removable).Select(d=>d.Name).ToArray());drzewo.Items.Clear();
+            foreach(string sciezka in dyski)if(!Nosniki.Odlaczony(sciezka))drzewo.Items.Add(Wezel(sciezka,sciezka.TrimEnd('\\'),false));
+            if(!Kafelki.Ustawienia.UkryjOdlaczone)foreach(string sciezka in Nosniki.Odlaczone)
+                drzewo.Items.Add(new TreeViewItem {Header=sciezka+" · Odłączony",ToolTip=Nosniki.Opis(sciezka),IsEnabled=false});}catch(Exception blad){stan.Text=blad.Message;}}
     TreeViewItem Wezel(string sciezka,string nazwa,bool systemowy){var wezel=new TreeViewItem {Header=nazwa,Tag=sciezka,Foreground=Program.Kolor(systemowy?"#948D83":"#E0D9CF"),ToolTip=sciezka};wezel.Items.Add(new TreeViewItem {Header="Ładowanie…",Tag=null});wezel.Expanded+=async(s,e)=>{if(e.OriginalSource!=wezel)return;if(wezel.Items.Count==1&&((TreeViewItem)wezel.Items[0]).Tag==null){wezel.Items.Clear();await DzieciDrzewa(wezel,sciezka,0);}};wezel.Selected+=(s,e)=>{if(e.OriginalSource==wezel){OtworzFolder(sciezka);e.Handled=true;}};return wezel;}
     async Task DzieciDrzewa(TreeViewItem wezel,string sciezka,int od){try{var dzieci=await Task.Run(()=>new DirectoryInfo(sciezka).EnumerateDirectories().OrderBy(d=>d.Name,StringComparer.CurrentCultureIgnoreCase).Skip(od).Take(201).Select(d=>new object[]{d.FullName,d.Name,0}).ToList());foreach(var r in dzieci.Take(200))wezel.Items.Add(Wezel((string)r[0],(Convert.ToInt64(r[2])!=0?"🔒 ":"")+(string)r[1],Convert.ToInt64(r[2])!=0));if(dzieci.Count>200){var wiecej=new TreeViewItem {Header="Pokaż kolejne 200…"};wiecej.Selected+=async(s,e)=>{e.Handled=true;wezel.Items.Remove(wiecej);await DzieciDrzewa(wezel,sciezka,od+200);};wezel.Items.Add(wiecej);}}catch(Exception blad){stan.Text=blad.Message;}}
     bool WidokDuplikatow(){return tryb=="Potwierdzone duplikaty"||tryb=="Potencjalnie odzyskiwane miejsce";}
-    void Kolumny(){WczytajUklad();if(!WidokDuplikatow()){ZbudujSzczegoly();return;}lista.Columns.Clear();kolumnaPodgladuDuplikatow=PodgladyMultimediow.Kolumna(lista,"PODGLĄD");lista.Columns.Add(kolumnaPodgladuDuplikatow);lista.RowHeight=Math.Max(48,lista.RowHeight);var szablon=(DataTemplate)XamlReader.Parse("<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><StackPanel VerticalAlignment='Center'><TextBlock Text='{Binding Nazwa}' FontWeight='SemiBold' TextTrimming='CharacterEllipsis'/><TextBlock Text='{Binding Sciezka}' FontSize='10' Foreground='#AC9D88' TextTrimming='CharacterEllipsis'/></StackPanel></DataTemplate>");lista.Columns.Add(new DataGridTemplateColumn {Header=WidokDuplikatow()?"ZAWARTOŚĆ / SHA-256":"NAZWA / ŚCIEŻKA",CellTemplate=szablon,Width=new DataGridLength(1,DataGridLengthUnitType.Star),MinWidth=180});DodajKolumne(WidokDuplikatow()?"ROZMIAR PLIKU":"ROZMIAR","RozmiarTekst",118);if(WidokDuplikatow()){DodajKolumne("LOKALIZACJE","PlikiTekst",90);DodajKolumne("KOPIE ŁĄCZNIE","ZajeteTekst",110);DodajKolumne("POTENCJAŁ","PotencjalTekst",110);}else{DodajKolumne("TYP","TypTekst",115);DodajKolumne("FORMAT","Rozszerzenie",75);DodajKolumne("UTWORZONO","UtworzenieTekst",110);DodajKolumne("MODYFIKACJA","DataTekst",140);DodajKolumne("LOKALIZACJA","Sciezka",280);DodajKolumne("DUPLIKAT","StatusDuplikatu",140);DodajKolumne("TAGI","Oznaczenia",240);}lista.ToolTip="Szczegóły i oznaczenia są w prawym panelu.";}
-    void DodajKolumne(string naglowek,string pole,double szerokosc){lista.Columns.Add(new DataGridTextColumn {Header=naglowek,Binding=new Binding(pole),Width=szerokosc,CanUserSort=false,ElementStyle=Program.TekstWysrodkowany()});}
-    List<Wiersz> PobierzSurowe(string wybranyTryb,string wybranyFolder,string filtr,bool pokaz,int numerStrony,int limit,CancellationToken token=default(CancellationToken)){using(var baza=new Baza(Program.Indeks,false)){
-        if(token.CanBeCanceled)baza.UstawAnulowanie(token);
-        var args=new List<object>();string sql;
-        if(wybranyTryb=="Potwierdzone duplikaty"||wybranyTryb=="Potencjalnie odzyskiwane miejsce"){sql="SELECT id,sha256,rozmiar,lokalizacje,niezalezne,zajete,potencjal,niepewne FROM grupy_duplikatow WHERE (?='' OR sha256 LIKE ? ESCAPE '^' OR EXISTS(SELECT 1 FROM lokalizacje_duplikatow l WHERE l.grupa=grupy_duplikatow.id AND l.sciezka LIKE ? ESCAPE '^')) ORDER BY potencjal DESC,id LIMIT ? OFFSET ?";return baza.Zapytaj(sql,filtr,Program.Zawiera(filtr),Program.Zawiera(filtr),limit+1,numerStrony*limit).Select(Program.Grupa).ToList();}
-        if(wybranyTryb=="Folder"){var dane=ZawartoscFolderu(baza,wybranyFolder,filtr,pokaz,limit+1,numerStrony*limit,token);return dane;}
-        if(wybranyTryb=="Największe pliki"){var dane=baza.Zapytaj("SELECT p.sciezka,p.rozmiar,p.zmiana,p.typ,p.sha256 FROM pliki p WHERE (?=1 OR NOT EXISTS(SELECT 1 FROM widok_folderow f WHERE f.sciezka=p.folder AND f.systemowy=1)) AND (?='' OR p.sciezka LIKE ? ESCAPE '^') ORDER BY p.rozmiar DESC,p.id LIMIT ? OFFSET ?",pokaz?1:0,filtr,Program.Zawiera(filtr),limit+1,numerStrony*limit).Select(Program.Plik).ToList();return dane;}
-        sql="SELECT "+Program.KolumnyFolderu+" FROM widok_folderow WHERE "+(pokaz?"1=1":"systemowy=0");
-        sql+=" AND rodzic IS NOT NULL"; // tryb „Folder” kończy się wcześniej, w ZawartoscFolderu
-        string sort="rozmiar DESC,sciezka";
-        if(wybranyTryb=="Zgrywy telefonów")sql+=" AND (lower(sciezka) LIKE '%telefon%' OR lower(sciezka) LIKE '%fona%' OR lower(sciezka) LIKE '%redmi%' OR lower(sciezka) LIKE '%samsung%' OR lower(nazwa) IN ('dcim','camera'))";
-        if(wybranyTryb=="Filmy"){sql+=" AND filmy>0";sort="filmy DESC,sciezka";}
-        if(wybranyTryb=="Zdjęcia"){sql+=" AND zdjecia>0";sort="zdjecia DESC,sciezka";}
-        if(wybranyTryb=="Archiwa i backupy")sql+=" AND (archiwa>0 OR sygnal=1)";
-        if(wybranyTryb=="Foldery wymagające uwagi"){sql+=" AND (uwagi<>'' OR sygnal=1 OR duplikaty>0 OR rozmiar>=?)";args.Add((long)(Program.Ustawienia.bardzoDuzyFolderGiB*1073741824));}
-        sql+=" AND (?='' OR nazwa LIKE ? ESCAPE '^' OR sciezka LIKE ? ESCAPE '^') ORDER BY "+sort+" LIMIT ? OFFSET ?";args.Add(filtr);args.Add(Program.Zawiera(filtr));args.Add(Program.Zawiera(filtr));args.Add(limit+1);args.Add(numerStrony*limit);return baza.Zapytaj(sql,args.ToArray()).Select(Program.Folder).ToList();
-    }}
+    void Kolumny(){
+        WczytajUklad();
+        bool bylyDuplikaty=kolumnaPodgladuDuplikatow!=null&&lista.Columns.Contains(kolumnaPodgladuDuplikatow);
+        if(lista.Columns.Count>0&&bylyDuplikaty==WidokDuplikatow()){
+            if(!bylyDuplikaty)StrzalkiSortowania();
+            return;
+        }
+        // Przy zmianie rodzaju tabeli stare wiersze nie powinny pobierać nowych miniaturek.
+        lista.ItemsSource=null;
+        if(!WidokDuplikatow()){ZbudujSzczegoly();return;}
+        OdlaczSzerokosci();
+        lista.Columns.Clear();
+        kolumnaPodgladuDuplikatow=PodgladyMultimediow.Kolumna(lista,"PODGLĄD");
+        lista.Columns.Add(kolumnaPodgladuDuplikatow);
+        lista.RowHeight=Math.Max(48,lista.RowHeight);
+        var szablon=(DataTemplate)XamlReader.Parse("<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><StackPanel VerticalAlignment='Center'><TextBlock Text='{Binding Nazwa}' FontWeight='SemiBold' TextTrimming='CharacterEllipsis'/><TextBlock Text='{Binding Sciezka}' FontSize='10' Foreground='#AC9D88' TextTrimming='CharacterEllipsis'/></StackPanel></DataTemplate>");
+        lista.Columns.Add(new DataGridTemplateColumn {Header="ZAWARTOŚĆ / SHA-256",CellTemplate=szablon,Width=new DataGridLength(1,DataGridLengthUnitType.Star),MinWidth=180});
+        DodajKolumne("ROZMIAR PLIKU","RozmiarTekst",118);
+        DodajKolumne("LOKALIZACJE","PlikiTekst",90);
+        DodajKolumne("KOPIE ŁĄCZNIE","ZajeteTekst",110);
+        DodajKolumne("POTENCJAŁ","PotencjalTekst",110);
+        lista.ToolTip="Szczegóły i oznaczenia są w prawym panelu.";
+    }
+    void DodajKolumne(string naglowek,string pole,double szerokosc){lista.Columns.Add(new DataGridTextColumn {Header=naglowek,Binding=new Binding(pole),Width=szerokosc,CanUserSort=false,ElementStyle=Program.TekstWysrodkowany(pole=="Sciezka")});}
+    List<Wiersz> PobierzSurowe(string wybranyTryb,string wybranyFolder,string filtr,bool pokaz,int numerStrony,int limit,CancellationToken token,string pole=null,bool malejaco=false){
+        using(var baza=new Baza(Program.Indeks,false)){
+            if(token.CanBeCanceled)baza.UstawAnulowanie(token);
+            int od=numerStrony*limit;
+            if(wybranyTryb=="Folder")return ZawartoscFolderu(baza,wybranyFolder,filtr,pokaz,limit+1,od,token);
+            var parametry=new List<object>();
+            string wzorzec=WzorzecFiltra(filtr);
+            if(wybranyTryb=="Potwierdzone duplikaty"||wybranyTryb=="Potencjalnie odzyskiwane miejsce"){
+                string grupy="SELECT id,sha256,rozmiar,lokalizacje,niezalezne,zajete,potencjal,niepewne FROM grupy_duplikatow";
+                if(!String.IsNullOrEmpty(filtr)){
+                    grupy+=" WHERE sha256 LIKE ? ESCAPE '^' OR EXISTS(SELECT 1 FROM lokalizacje_duplikatow l WHERE l.grupa=grupy_duplikatow.id AND l.sciezka LIKE ? ESCAPE '^')";
+                    parametry.Add(wzorzec);parametry.Add(wzorzec);
+                }
+                parametry.Add(limit+1);parametry.Add(od);
+                return baza.Zapytaj(grupy+" ORDER BY potencjal DESC,id LIMIT ? OFFSET ?",parametry.ToArray()).Select(Program.Grupa).ToList();
+            }
+            string kolumny,zrodlo,kolejnosc;
+            Func<object[],Wiersz> utworz;
+            if(wybranyTryb=="Największe pliki"){
+                kolumny="p.sciezka,p.rozmiar,p.zmiana,p.typ,p.sha256";utworz=Program.Plik;
+                zrodlo=" FROM pliki p WHERE "+(pokaz?"1=1":"NOT EXISTS(SELECT 1 FROM widok_folderow f WHERE f.sciezka=p.folder AND f.systemowy=1)");
+                if(!String.IsNullOrEmpty(filtr)){zrodlo+=" AND p.sciezka LIKE ? ESCAPE '^'";parametry.Add(wzorzec);}
+                kolejnosc="p.rozmiar DESC,p.id";
+            }else{
+                kolumny=Program.KolumnyFolderu;utworz=Program.Folder;
+                zrodlo=" FROM widok_folderow WHERE rodzic IS NOT NULL"+(pokaz?"":" AND systemowy=0");
+                kolejnosc="rozmiar DESC,sciezka";
+                if(wybranyTryb=="Zgrywy telefonów")zrodlo+=" AND (lower(sciezka) LIKE '%telefon%' OR lower(sciezka) LIKE '%fona%' OR lower(sciezka) LIKE '%redmi%' OR lower(sciezka) LIKE '%samsung%' OR lower(nazwa) IN ('dcim','camera'))";
+                if(wybranyTryb=="Filmy"){zrodlo+=" AND filmy>0";kolejnosc="filmy DESC,sciezka";}
+                if(wybranyTryb=="Zdjęcia"){zrodlo+=" AND zdjecia>0";kolejnosc="zdjecia DESC,sciezka";}
+                if(wybranyTryb=="Archiwa i backupy")zrodlo+=" AND (archiwa>0 OR sygnal=1)";
+                if(wybranyTryb=="Foldery wymagające uwagi"){zrodlo+=" AND (uwagi<>'' OR sygnal=1 OR duplikaty>0 OR rozmiar>=?)";parametry.Add((long)(Program.Ustawienia.bardzoDuzyFolderGiB*1073741824));}
+                if(!String.IsNullOrEmpty(filtr)){zrodlo+=" AND (nazwa LIKE ? ESCAPE '^' OR sciezka LIKE ? ESCAPE '^')";parametry.Add(wzorzec);parametry.Add(wzorzec);}
+            }
+            if(pole=="Rozmiar"||pole=="Zmiana")return PobierzStroneLiczbowa(baza,kolumny,zrodlo,parametry,utworz,pole,malejaco,od,limit,token);
+            parametry.Add(limit+1);parametry.Add(od);
+            return baza.Zapytaj("SELECT "+kolumny+zrodlo+" ORDER BY "+kolejnosc+" LIMIT ? OFFSET ?",parametry.ToArray()).Select(utworz).ToList();
+        }
+    }
     CancellationTokenSource odczytListy;
-    async void OdswiezListe(){if(edycjaNazwy!=null&&!zatwierdzanie)return;var zaznaczeniePrzed=lista.SelectedItems.Cast<Wiersz>().Select(w=>w.Sciezka).ToList();int obecna=++wersja;string t=tryb,f=folder,filtr=szukaj.Text;int n=strona;bool pokaz=systemowe.IsChecked==true;naglowek.Text=t=="Folder"?(Path.GetFileName(f.TrimEnd('\\'))==""?f:Path.GetFileName(f.TrimEnd('\\'))):t;sciezkaWidoku.Text=t=="Folder"?f:"Indeks wszystkich dysków";PokazBreadcrumb();opis.Text=t=="Folder"?"Eksplorator • bieżąca zawartość dysku • statystyki z indeksu":WidokDuplikatow()?"Pełne SHA-256 • potencjał po pozostawieniu jednej kopii":"Rozmiary rekursywne • nie sumuj rodzica z potomkami";Kolumny();stan.Text=t=="Folder"?"Odczytywanie folderu…":"Wczytywanie strony indeksu…";
+    async void OdswiezListe(){if(edycjaNazwy!=null&&!zatwierdzanie)return;var zaznaczeniePrzed=lista.SelectedItems.Cast<Wiersz>().Select(w=>w.Sciezka).ToList();int obecna=++wersja;string t=tryb,f=folder,filtr=aktywnyFiltr;int n=strona;bool pokaz=systemowe.IsChecked==true;naglowek.Text=t=="Folder"?(Path.GetFileName(f.TrimEnd('\\'))==""?f:Path.GetFileName(f.TrimEnd('\\'))):t;PokazBreadcrumb();opis.Text=t=="Folder"?"Eksplorator • bieżąca zawartość dysku • statystyki z indeksu":WidokDuplikatow()?"Pełne SHA-256 • potencjał po pozostawieniu jednej kopii":"Rozmiary rekursywne • nie sumuj rodzica z potomkami";Kolumny();stan.Text=t=="Folder"?"Odczytywanie folderu…":"Wczytywanie strony indeksu…";
         if(odczytListy!=null)odczytListy.Cancel();
         var odczyt=odczytListy=new CancellationTokenSource();
-        try{var dane=await Task.Run(()=>Pobierz(t,f,filtr,pokaz,n,odczyt.Token),odczyt.Token);if(obecna!=wersja)return;bool jestDalej=dane.Count>Program.Ustawienia.rozmiarStrony;ostatnie=dane.Take(Program.Ustawienia.rozmiarStrony).ToList();zaznaczone.Clear();kotwica=null;lista.ItemsSource=ostatnie;foreach(var wybrany in ostatnie.Where(w=>zaznaczeniePrzed.Contains(w.Sciezka)))lista.SelectedItems.Add(wybrany);zaznaczone=new HashSet<Wiersz>(lista.SelectedItems.Cast<Wiersz>());PokazWybranyWidok();await UzupelnijDaty(ostatnie,obecna);if(obecna!=wersja)return;poprzednia.IsEnabled=n>0;nastepna.IsEnabled=jestDalej;numer.Text="Strona "+(n+1);stan.Text=ostatnie.Count+(t=="Folder"?" elementów • system plików • ":" wierszy • indeks lokalny • ")+(zajety?"trwa skan w tle":"bez ponownego skanowania dysków");if(ostatnie.Count>0){if(lista.SelectedItem==null)lista.SelectedIndex=0;}else{szczegoly.Children.Clear();szczegoly.Children.Add(Program.Tekst("Brak elementów w tym widoku.",18,"#C7BFB3"));if(t=="Folder")szczegoly.Children.Add(Program.Tekst("Folder jest pusty lub filtr nie pasuje do jego zawartości.",13,"#AC9D88"));else if(await Task.Run(()=>{using(var baza=new Baza(Program.Indeks,false))return Convert.ToInt64(baza.Wartosc("SELECT EXISTS(SELECT 1 FROM pliki)+EXISTS(SELECT 1 FROM widok_folderow)"))==0;})&&obecna==wersja){stan.Text="Pusty indeks — wybierz folder do pierwszego skanu.";szczegoly.Children.Add(Program.Tekst("Rozpocznij od wybrania folderu lub dysku. Skan zapisze wyniki w lokalnym indeksie aplikacji.",13,"#AC9D88"));szczegoly.Children.Add(Program.Przycisk("Wybierz folder do skanowania…",OknoSkanowania));}}if(obecna!=wersja)return;wczytanaWersja=obecna;PrzywrocStan();}
+        try{var dane=await Task.Run(()=>Pobierz(t,f,filtr,pokaz,n,odczyt.Token),odczyt.Token);if(obecna!=wersja)return;bool jestDalej=dane.Count>Program.Ustawienia.rozmiarStrony;ostatnie=dane.Take(Program.Ustawienia.rozmiarStrony).ToList();zaznaczone.Clear();kotwica=null;lista.ItemsSource=ostatnie;if(!WidokDuplikatow())StrzalkiSortowania();foreach(var wybrany in ostatnie.Where(w=>zaznaczeniePrzed.Contains(w.Sciezka)))lista.SelectedItems.Add(wybrany);zaznaczone=new HashSet<Wiersz>(lista.SelectedItems.Cast<Wiersz>());PokazWybranyWidok();await UzupelnijDaty(ostatnie,obecna);if(obecna!=wersja)return;poprzednia.IsEnabled=n>0;nastepna.IsEnabled=jestDalej;numer.Text="Strona "+(n+1);stan.Text=Nosniki.OstatniSkan+ostatnie.Count+(t=="Folder"?" elementów • system plików • ":" wierszy • indeks lokalny • ")+(zajety?"trwa skan w tle":"bez ponownego skanowania dysków");if(ostatnie.Count>0){if(lista.SelectedItem==null)lista.SelectedIndex=0;}else{szczegoly.Children.Clear();szczegoly.Children.Add(Program.Tekst("Brak elementów w tym widoku.",18,"#C7BFB3"));if(t=="Folder")szczegoly.Children.Add(Program.Tekst("Folder jest pusty lub filtr nie pasuje do jego zawartości.",13,"#AC9D88"));else if(await Task.Run(()=>{using(var baza=new Baza(Program.Indeks,false))return Convert.ToInt64(baza.Wartosc("SELECT EXISTS(SELECT 1 FROM pliki)+EXISTS(SELECT 1 FROM widok_folderow)"))==0;})&&obecna==wersja){stan.Text="Pusty indeks — wybierz folder do pierwszego skanu.";szczegoly.Children.Add(Program.Tekst("Rozpocznij od wybrania folderu lub dysku. Skan zapisze wyniki w lokalnym indeksie aplikacji.",13,"#AC9D88"));szczegoly.Children.Add(Program.Przycisk("Wybierz folder do skanowania…",OknoSkanowania));}}if(obecna!=wersja)return;wczytanaWersja=obecna;PrzywrocStan();}
         catch(Exception blad){if(obecna==wersja)stan.Text=blad.Message;}
         finally{if(odczytListy==odczyt)odczytListy=null;odczyt.Dispose();}
     }
     void DodajSzczegol(string etykieta,string wartosc){szczegoly.Children.Add(Program.Tekst(etykieta.ToUpperInvariant(),10,"#AC9D88"));szczegoly.Children.Add(Program.Tekst(wartosc,15,"#F4ECE0"));}
-    async void PokazGrupeDuplikatow(Wiersz w){stronyLokalizacji.Clear();szczegoly.Children.Clear();szczegoly.Children.Add(Program.Tekst(w.Nazwa,21,"#F9F7F4"));szczegoly.Children.Add(new TextBox {Text=w.Sciezka,IsReadOnly=true,TextWrapping=TextWrapping.Wrap,BorderThickness=new Thickness(0),Background=Brushes.Transparent,Foreground=Program.Kolor("#C1B39D"),Padding=new Thickness(0,8,0,8)});
-        if(w.Rodzaj=="duplikat")szczegoly.Children.Add(new MiniaturaPozycji {DataContext=w,Height=180,Margin=new Thickness(0,0,0,10)});
+    async void PokazGrupeDuplikatow(Wiersz w){stronyLokalizacji.Clear();
+        szczegoly.Children.Clear();
+        szczegoly.Children.Add(Program.Tekst(w.Nazwa,21,"#F9F7F4"));
+        szczegoly.Children.Add(new TextBox {Text=w.Sciezka,IsReadOnly=true,TextWrapping=TextWrapping.Wrap,BorderThickness=new Thickness(0),Background=Brushes.Transparent,Foreground=Program.Kolor("#C1B39D"),Padding=new Thickness(0,8,0,8)});
+        szczegoly.Children.Add(new MiniaturaPozycji {DataContext=w,Height=180,Margin=new Thickness(0,0,0,10)});
         if(!String.IsNullOrEmpty(w.Oznaczenia)){var znaczniki=new WrapPanel();foreach(string tag in w.Oznaczenia.Split(new[]{" · "},StringSplitOptions.RemoveEmptyEntries)){string kolor=tag.Contains("SYSTEM")?"#635444":tag.Contains("DUPLIK")?"#1D5A57":tag.Contains("UWAGI")||tag.Contains("STARE")?"#654D29":"#594632";znaczniki.Children.Add(new Border {Background=Program.Kolor(kolor),CornerRadius=new CornerRadius(4),Padding=new Thickness(7,4,7,4),Margin=new Thickness(0,0,5,6),Child=Program.Tekst(tag,10,"#F0E9DF")});}szczegoly.Children.Add(znaczniki);}
-        DodajSzczegol(w.Rodzaj=="duplikat"?"Rozmiar jednego pliku":"Rozmiar",w.RozmiarTekst);
-        if(w.Rodzaj=="duplikat"){DodajSzczegol("Lokalizacje",w.PlikiTekst);DodajSzczegol("Niezależne kopie łącznie",w.ZajeteTekst);DodajSzczegol("Teoretycznie do odzyskania",w.PotencjalTekst);szczegoly.Children.Add(Program.Tekst("Wynik logiczny, z odjęciem rozpoznanych hardlinków. Kopie mogą być celowym backupem. Nie wybrano niczego do kasowania.",12,"#C1B5A4"));if(w.Niepewne>0)szczegoly.Children.Add(Program.Tekst("Część tożsamości fizycznych wymaga ponownej weryfikacji — potencjał jest górnym oszacowaniem.",12,"#E87A7A"));szczegoly.Children.Add(Program.Przycisk("Porównaj lokalizacje",()=>Porownaj(w)));await Lokalizacje(w,0);return;}
-        DodajSzczegol("Ostatnia modyfikacja",w.DataTekst);if(w.Rodzaj=="folder"){DodajSzczegol("Pliki w poddrzewie",w.PlikiTekst);DodajSzczegol("Podfoldery w poddrzewie",w.PodfolderyTekst);Sklad(w);if(w.Duplikaty>0)DodajSzczegol("Zawartość w grupach duplikatów",Program.Rozmiar(w.Duplikaty));}
-        if(!String.IsNullOrEmpty(w.Uwagi))szczegoly.Children.Add(Program.Tekst(w.Uwagi,12,"#E87A7A"));
-        string lokalizacja=w.Rodzaj=="folder"?w.Sciezka:Path.GetDirectoryName(w.Sciezka);szczegoly.Children.Add(Program.Przycisk("Otwórz folder",()=>OtworzFolder(lokalizacja)));szczegoly.Children.Add(Program.Przycisk("Otwórz w Eksploratorze Windows",()=>Program.Eksplorator(lokalizacja)));szczegoly.Children.Add(Program.Przycisk("Kopiuj ścieżkę",()=>Program.Kopiuj(w.Sciezka)));szczegoly.Children.Add(Program.Przycisk("Porównaj lokalizacje",()=>PorownajWybrany()));UzupelnijPanel(w);
+        DodajSzczegol("Rozmiar jednego pliku",w.RozmiarTekst);
+        DodajSzczegol("Lokalizacje",w.PlikiTekst);
+        DodajSzczegol("Niezależne kopie łącznie",w.ZajeteTekst);
+        DodajSzczegol("Teoretycznie do odzyskania",w.PotencjalTekst);
+        szczegoly.Children.Add(Program.Tekst("Wynik logiczny, z odjęciem rozpoznanych hardlinków. Kopie mogą być celowym backupem. Nie wybrano niczego do kasowania.",12,"#C1B5A4"));
+        if(w.Niepewne>0)szczegoly.Children.Add(Program.Tekst("Niepotwierdzone tożsamości plików pominięto w obliczeniu możliwego odzysku.",12,"#E87A7A"));
+        szczegoly.Children.Add(Program.Przycisk("Porównaj lokalizacje",()=>Porownaj(w)));
+        await Lokalizacje(w,0);
     }
-    void Sklad(Wiersz w){string[] nazwy={"Filmy","Zdjęcia","Dokumenty","Archiwa","Pozostałe"};string[] kolory={"#CF8A2E","#3FA7A3","#E2D3B5","#B79AD9","#7A6E62"};szczegoly.Children.Add(Program.Tekst("UDZIAŁ W ROZMIARZE",10,"#AC9D88"));var pasek=new Grid {Height=10,Margin=new Thickness(0,10,0,12)};for(int i=0;i<5;i++){pasek.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(Math.Max(0,w.Typy[i]),GridUnitType.Star)});var pole=new Border {Background=Program.Kolor(kolory[i])};Grid.SetColumn(pole,i);pasek.Children.Add(pole);}szczegoly.Children.Add(pasek);for(int i=0;i<5;i++)szczegoly.Children.Add(Program.Tekst(nazwy[i]+"  "+(w.Rozmiar>0?(100.0*w.Typy[i]/w.Rozmiar).ToString("N1"):"0")+"%  ·  "+Program.Rozmiar(w.Typy[i]),12,kolory[i]));}
-    async Task Lokalizacje(Wiersz w,int od){if(!stronyLokalizacji.Add(od))return;int aktualnaInformacja=wersjaInformacji;var pozycje=await Task.Run(()=>{using(var baza=new Baza(Program.Indeks,false))return baza.Zapytaj("SELECT sciezka,folder FROM lokalizacje_duplikatow WHERE grupa=? ORDER BY sciezka LIMIT 101 OFFSET ?",w.Grupa,od);});if(lista.SelectedItem!=w||aktualnaInformacja!=wersjaInformacji||!Kafelki.Ustawienia.PanelSzczegolow)return;szczegoly.Children.Add(Program.Tekst("LOKALIZACJE "+(od+1)+"–"+(od+Math.Min(100,pozycje.Count)),10,"#AC9D88"));foreach(var p in pozycje.Take(100)){string sciezka=(string)p[0],f=(string)p[1];var ramka=new StackPanel {Margin=new Thickness(0,5,0,10)};ramka.Children.Add(Program.Tekst(sciezka,11,"#E6DBCB"));var przyciski=new WrapPanel();przyciski.Children.Add(Program.Przycisk("Folder",()=>OtworzFolder(f)));przyciski.Children.Add(Program.Przycisk("Eksplorator",()=>Program.Eksplorator(f)));przyciski.Children.Add(Program.Przycisk("Ścieżka",()=>Program.Kopiuj(sciezka)));ramka.Children.Add(przyciski);szczegoly.Children.Add(ramka);}if(pozycje.Count>100){var przycisk=Program.Przycisk("Pokaż kolejne lokalizacje…",async()=>await Lokalizacje(w,od+100));szczegoly.Children.Add(przycisk);}}
+    async Task Lokalizacje(Wiersz w,int od){if(!stronyLokalizacji.Add(od))return;int aktualnaInformacja=wersjaInformacji;var pozycje=await Task.Run(()=>{using(var baza=new Baza(Program.Indeks,false))return baza.Zapytaj("SELECT sciezka,folder FROM lokalizacje_duplikatow WHERE grupa=? ORDER BY sciezka LIMIT 101 OFFSET ?",w.Grupa,od);});if(lista.SelectedItem!=w||aktualnaInformacja!=wersjaInformacji||!Kafelki.Ustawienia.PanelSzczegolow)return;szczegoly.Children.Add(Program.Tekst("LOKALIZACJE "+(od+1)+"–"+(od+Math.Min(100,pozycje.Count)),10,"#AC9D88"));foreach(var p in pozycje.Take(100)){string sciezka=(string)p[0],f=(string)p[1];var ramka=new StackPanel {Margin=new Thickness(0,5,0,10)};ramka.Children.Add(Program.Tekst(sciezka+Nosniki.Opis(sciezka),11,"#E6DBCB"));var przyciski=new WrapPanel();przyciski.Children.Add(Program.Przycisk("Folder",()=>OtworzFolder(f)));przyciski.Children.Add(Program.Przycisk("Eksplorator",()=>Program.Eksplorator(f)));przyciski.Children.Add(Program.Przycisk("Ścieżka",()=>Program.Kopiuj(sciezka)));ramka.Children.Add(przyciski);szczegoly.Children.Add(ramka);}if(pozycje.Count>100){var przycisk=Program.Przycisk("Pokaż kolejne lokalizacje…",async()=>await Lokalizacje(w,od+100));szczegoly.Children.Add(przycisk);}}
     async void PorownajWybrany(){var w=lista.SelectedItem as Wiersz;if(w==null)return;if(w.Rodzaj=="duplikat"){Porownaj(w);return;}var grupy=await Task.Run(()=>{using(var baza=new Baza(Program.Indeks,false)){if(w.Rodzaj=="plik")return baza.Zapytaj("SELECT g.* FROM grupy_duplikatow g JOIN lokalizacje_duplikatow l ON g.id=l.grupa WHERE l.sciezka=? LIMIT 1",w.Sciezka);return baza.Zapytaj("SELECT DISTINCT g.* FROM grupy_duplikatow g JOIN lokalizacje_duplikatow l ON g.id=l.grupa WHERE l.folder=? OR (l.sciezka>? COLLATE NOCASE AND l.sciezka<? COLLATE NOCASE) ORDER BY g.potencjal DESC LIMIT 1",w.Sciezka,Program.ZakresOd(w.Sciezka),Program.ZakresDo(w.Sciezka));}});if(grupy.Count>0)Porownaj(Program.Grupa(grupy[0]));else MessageBox.Show("W tym zakresie indeks nie zawiera potwierdzonej grupy duplikatów.","Porównanie");}
     async void Porownaj(Wiersz w){var lokalizacje=await Task.Run(()=>{using(var baza=new Baza(Program.Indeks,false))return baza.Zapytaj("SELECT DISTINCT folder FROM lokalizacje_duplikatow WHERE grupa=? ORDER BY folder",w.Grupa).Select(r=>(string)r[0]).ToList();});if(lokalizacje.Count==0)return;var porownanie=new Porownanie(lokalizacje,w.Hash,w.Rozmiar);porownanie.Okno.Owner=Okno;porownanie.Okno.Show();}
-    Window oknoSkanu;
-    void OknoSkanowania(){
-        if(oknoSkanu!=null){oknoSkanu.WindowState=WindowState.Normal;oknoSkanu.Activate();return;}
-        if(zajety){stan.Text="Kończenie skanu w tle…";return;}
-        var okno=new Window {Owner=Okno,Title="Odśwież skan — tylko odczyt źródeł",Width=660,Height=420,Background=Program.Kolor("#2C2219"),Foreground=Brushes.White,WindowStartupLocation=Program.Wysrodkuj,Left=Program.StartX,Top=Program.StartY};okno.Resources=Program.Zasoby;var panel=new StackPanel {Margin=new Thickness(24)};oknoSkanu=okno;okno.Closed+=(s,e)=>oknoSkanu=null;
-        okno.Content=new ScrollViewer {Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};panel.Children.Add(Program.Tekst("Odśwież indeks",23,"#F9F7F3"));panel.Children.Add(Program.Tekst("Aktualizowana jest wyłącznie baza aplikacji. Pliki źródłowe nie są usuwane, przenoszone ani nadpisywane. Pełne hashe dotyczą nowych i zmienionych kandydatów. Potwierdzanie może odczytać pasujące pliki z innych lokalizacji indeksu.",13,"#C3B8A7"));var pole=new TextBox {Text=folder!=""?folder:(lista.SelectedItem is Wiersz&&((Wiersz)lista.SelectedItem).Rodzaj=="folder"?((Wiersz)lista.SelectedItem).Sciezka:"C:\\"),Margin=new Thickness(0,16,0,6)};PrzyjmujFolder(pole);pole.ToolTip="Wpisz ścieżkę albo upuść tu folder z Eksploratora";panel.Children.Add(pole);var wybierz=Program.Przycisk("Wybierz folder…",()=>{using(var dialog=new System.Windows.Forms.FolderBrowserDialog {ShowNewFolderButton=false,SelectedPath=pole.Text})if(dialog.ShowDialog()==System.Windows.Forms.DialogResult.OK)pole.Text=dialog.SelectedPath;});panel.Children.Add(wybierz);var hashe=new CheckBox {Content="Potwierdzaj nowe duplikaty pełnym SHA-256",IsChecked=Program.Ustawienia.pelneHashePrzyOdswiezaniu,Margin=new Thickness(0,10,0,10)};panel.Children.Add(hashe);var postep=Program.Tekst("Wybierz zakres.",12,"#C3B49E");panel.Children.Add(new ScrollViewer {Content=postep,MaxHeight=58,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});var przyciski=new WrapPanel();panel.Children.Add(przyciski);
-        Button anuluj=null;
-        anuluj=Program.Przycisk("Anuluj skan",()=>{
-            if(!zajety||anulowanie.IsCancellationRequested)return;
-            anuluj.IsEnabled=false;
-            postep.Text=stan.Text="Anulowanie skanu… Możesz zamknąć okno skanowania.";
-            anulowanie.Cancel();
-        });anuluj.IsEnabled=false;
-        Action<List<string>> uruchom=async zakresy=>{
-            if(zajety)return;
-            zajety=true;
-            var zrodlo=anulowanie=new CancellationTokenSource();
-            bool potwierdz=hashe.IsChecked==true;
-            foreach(Button p in przyciski.Children)p.IsEnabled=p==anuluj;
-            wybierz.IsEnabled=pole.IsEnabled=hashe.IsEnabled=false;
-            postep.Text=stan.Text="Rozpoczynam skan…";
-            var pokaz=Program.OgranicznikPostepu(tekst=>Okno.Dispatcher.BeginInvoke(new Action(()=>{
-                if(anulowanie==zrodlo&&!zrodlo.IsCancellationRequested)postep.Text=stan.Text=tekst;
-            })));
-            try{
-                var wyniki=await Task.Run(()=>{
-                    var komunikaty=new List<string>();
-                    var dyski=zakresy??DriveInfo.GetDrives().Where(d=>d.DriveType==DriveType.Fixed&&d.IsReady).Select(d=>d.Name).ToList();
-                    foreach(var zakres in dyski){
-                        zrodlo.Token.ThrowIfCancellationRequested();
-                        try{komunikaty.Add(Skaner.Skanuj(zakres,potwierdz,zrodlo.Token,pokaz));}
-                        catch(OperationCanceledException){throw;}
-                        catch(Exception blad){zrodlo.Token.ThrowIfCancellationRequested();komunikaty.Add(zakres+": "+blad.Message);}
-                    }
-                    return komunikaty;
-                });
-                postep.Text=String.Join(Environment.NewLine,wyniki);
-                ZaladujDyski();
-            }catch(OperationCanceledException){postep.Text="Anulowano. Zachowano poprzedni indeks nieukończonego zakresu.";}
-            catch(Exception blad){postep.Text=blad.Message;}
-            finally{
-                zajety=false;anulowanie=null;zrodlo.Dispose();
-                foreach(Button p in przyciski.Children)p.IsEnabled=p!=anuluj;
-                wybierz.IsEnabled=pole.IsEnabled=hashe.IsEnabled=true;
-                if(!zamykanie)OdswiezListe();
-            }
-        };
-
-        przyciski.Children.Add(Program.Przycisk("Skanuj folder",()=>uruchom(new List<string>{pole.Text})));przyciski.Children.Add(Program.Przycisk("Skanuj dysk",()=>{try{uruchom(new List<string>{Path.GetPathRoot(Path.GetFullPath(pole.Text))});}catch(Exception blad){postep.Text=blad.Message;}}));przyciski.Children.Add(Program.Przycisk("Wszystkie dyski",()=>uruchom(null)));przyciski.Children.Add(anuluj);okno.Closing+=(s,e)=>{if(zajety&&!zamykanie&&!(anulowanie!=null&&anulowanie.IsCancellationRequested)){e.Cancel=true;postep.Text="Najpierw anuluj skan lub poczekaj na jego zakończenie.";}};okno.Show();
-    }
     public void ZapiszZrzuty(string katalog){
-        Directory.CreateDirectory(katalog);Oczekuj(()=>ostatnie.Count>0);double skalaDuzych=Kafelki.Ustawienia.SkalaDuzych;var zapamietane=Kafelki.Ustawienia.Widoki.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.OrdinalIgnoreCase);
+        Directory.CreateDirectory(katalog);Oczekuj(()=>ostatnie.Count>0);ZrzutyProfili(katalog);double skalaDuzych=Kafelki.Ustawienia.SkalaDuzych;var zapamietane=Kafelki.Ustawienia.Widoki.ToDictionary(p=>p.Key,p=>p.Value,StringComparer.OrdinalIgnoreCase);
         try{
             Kafelki.Ustawienia.SkalaDuzych=100;Kafelki.Ustawienia.Widoki[KluczWidoku()]="Duże kafelki";PokazWybranyWidok();Renderuj(Okno,Path.Combine(katalog,"01-foldery.png"));
             skalaKafelkow.Value=75;PokazWybranyWidok();Renderuj(Okno,Path.Combine(katalog,"07-skala-75.png"));

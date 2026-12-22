@@ -9,22 +9,34 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
-namespace LauncherMapy {
+namespace LauncherFoldex {
 public sealed class StanWydania {
     public string version,sourceHash,builtAt,exeSha256;
+    public string SkrotKonfiguracjiExe;
 }
 public sealed class UstawieniaLaunchera {public bool AutomatycznieBuduj=true;}
 public sealed class WynikAktualizacji {public bool Zbudowano;public string Powod,Blad;}
 sealed class TransakcjaWydania {public string Kopia;public List<string> Pliki,Poprzednie;}
 public sealed class WydanieLokalne {
     public readonly string KatalogRepo,PlikLog;
-    static readonly string[] plikiWydania={"MapaDyskow.exe.config","konfiguracja.json","kompilacja.json","stan-wydania.json","MapaDyskow.exe"};
+    const string nazwaExe="Foldex.exe",poprzedniaNazwaExe="MapaDyskow.exe";
+    static readonly string[] plikiWydania={nazwaExe+".config","konfiguracja.json","kompilacja.json","stan-wydania.json",nazwaExe};
+    static readonly string[] plikiMigracji={poprzedniaNazwaExe,poprzedniaNazwaExe+".config"};
     readonly JavaScriptSerializer serializator=new JavaScriptSerializer();
-    public WydanieLokalne(string repo){KatalogRepo=Path.GetFullPath(repo);Directory.CreateDirectory(Path.Combine(KatalogRepo,"logs"));PlikLog=Path.Combine(KatalogRepo,"logs","launcher-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")+".log");}
+    public WydanieLokalne(string repo){KatalogRepo=Path.GetFullPath(repo);KatalogRoboczy("logs");PlikLog=Path.Combine(KatalogRepo,"logs","launcher-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")+".log");}
     public string KatalogRelease {get{return Path.Combine(KatalogRepo,"release");}}
-    public string PlikExe {get{return Path.Combine(KatalogRelease,"MapaDyskow.exe");}}
+    public string PlikExe {get{return Path.Combine(KatalogRelease,nazwaExe);}}
+    string StaryExe {get{return Path.Combine(KatalogRelease,poprzedniaNazwaExe);}}
+    static void SprawdzSciezke(string sciezka){
+        try{if((File.GetAttributes(sciezka)&FileAttributes.ReparsePoint)!=0)throw new IOException("Folder lub plik wydania jest dowiązaniem: "+sciezka);}
+        catch(FileNotFoundException){}catch(DirectoryNotFoundException){}
+    }
+    string KatalogRoboczy(string nazwa){
+        string sciezka=Path.Combine(KatalogRepo,nazwa);
+        SprawdzSciezke(sciezka);Directory.CreateDirectory(sciezka);return sciezka;
+    }
     public void ZapiszLog(string tresc){File.AppendAllText(PlikLog,DateTime.UtcNow.ToString("o")+" "+tresc+Environment.NewLine,Encoding.UTF8);}
-    FileStream Zablokuj(){Directory.CreateDirectory(Path.Combine(KatalogRepo,"build"));return new FileStream(Path.Combine(KatalogRepo,"build","launcher.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
+    FileStream Zablokuj(){string plik=Path.Combine(KatalogRoboczy("build"),"launcher.lock");SprawdzSciezke(plik);return new FileStream(plik,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
     public static string SkrotPliku(string plik){using(var hash=SHA256.Create())using(var dane=File.OpenRead(plik))return BitConverter.ToString(hash.ComputeHash(dane)).Replace("-","").ToLowerInvariant();}
     static string[] Zrodla(string katalog){return Directory.GetFiles(katalog).Where(p=>new[]{".cs",".xaml",".manifest",".config",".ico"}.Contains(Path.GetExtension(p).ToLowerInvariant())||Path.GetFileName(p).Equals("buduj.ps1",StringComparison.OrdinalIgnoreCase)||Path.GetFileName(p).Equals("konfiguracja.json",StringComparison.OrdinalIgnoreCase)).OrderBy(p=>Path.GetFileName(p),StringComparer.OrdinalIgnoreCase).ToArray();}
     public static string ObliczSkrotZrodel(string katalog){string tresc=String.Join("\n",Zrodla(katalog).Select(p=>Path.GetFileName(p)+"\n"+SkrotPliku(p)));using(var hash=SHA256.Create())return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(tresc))).Replace("-","").ToLowerInvariant();}
@@ -32,25 +44,50 @@ public sealed class WydanieLokalne {
     public void ZapiszUstawienia(UstawieniaLaunchera ustawienia){Directory.CreateDirectory(Path.Combine(KatalogRepo,"launcher"));ZapiszAtomowo(Path.Combine(KatalogRepo,"launcher","ustawienia.json"),serializator.Serialize(ustawienia));}
     static void ZapiszAtomowo(string plik,string tresc){string tymczasowy=plik+"."+Guid.NewGuid().ToString("N")+".tmp";File.WriteAllText(tymczasowy,tresc,Encoding.UTF8);if(File.Exists(plik))File.Replace(tymczasowy,plik,null);else File.Move(tymczasowy,plik);}
     public StanWydania OdczytajStan(){string plik=Path.Combine(KatalogRelease,"stan-wydania.json");return File.Exists(plik)?serializator.Deserialize<StanWydania>(File.ReadAllText(plik,Encoding.UTF8)):null;}
-    public bool PoprawneWydanie(){try{var stan=OdczytajStan();return stan!=null&&File.Exists(PlikExe)&&File.Exists(Path.Combine(KatalogRelease,"konfiguracja.json"))&&File.Exists(Path.Combine(KatalogRelease,"MapaDyskow.exe.config"))&&SkrotPliku(PlikExe)==stan.exeSha256;}catch{return false;}}
-    bool AplikacjaDziala(){if(!File.Exists(PlikExe))return false;bool nieznany=false;foreach(var proces in Process.GetProcessesByName("MapaDyskow"))using(proces){try{if(Path.GetFullPath(proces.MainModule.FileName).Equals(PlikExe,StringComparison.OrdinalIgnoreCase))return true;}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){nieznany=true;}}
-        if(nieznany){try{using(var uchwyt=new FileStream(PlikExe,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){} }catch(IOException){return true;}catch(UnauthorizedAccessException){return true;}}return false;}
+    string PoprawnyPlik(){
+        try{
+            SprawdzSciezke(KatalogRelease);
+            string plik=File.Exists(PlikExe)?PlikExe:StaryExe;
+            foreach(string nazwa in new[]{plik,plik+".config",Path.Combine(KatalogRelease,"stan-wydania.json"),Path.Combine(KatalogRelease,"konfiguracja.json")}){
+                SprawdzSciezke(nazwa);if(!File.Exists(nazwa))return null;
+            }
+            var stan=OdczytajStan();
+            if(stan==null||SkrotPliku(plik)!=stan.exeSha256)return null;
+            // Stare wydanie nie miało skrótu konfiguracji środowiska uruchomieniowego.
+            if((plik==PlikExe||stan.SkrotKonfiguracjiExe!=null)&&SkrotPliku(plik+".config")!=stan.SkrotKonfiguracjiExe)return null;
+            return plik;
+        }catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
+        catch(ArgumentException){return null;}catch(InvalidOperationException){return null;}
+    }
+    public bool PoprawneWydanie(){return PoprawnyPlik()!=null;}
+    static bool DzialaProces(string plik){
+        if(!File.Exists(plik))return false;
+        bool nieznany=false;
+        foreach(var proces in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(plik)))using(proces){
+            try{if(Path.GetFullPath(proces.MainModule.FileName).Equals(plik,StringComparison.OrdinalIgnoreCase))return true;}
+            catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){nieznany=true;}
+        }
+        if(nieznany){try{using(var uchwyt=new FileStream(plik,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){} }catch(IOException){return true;}catch(UnauthorizedAccessException){return true;}}
+        return false;
+    }
+    bool AplikacjaDziala(){return DzialaProces(PlikExe)||DzialaProces(StaryExe);}
     public async Task<WynikAktualizacji> Przygotuj(bool automatycznie,Action<string> postep){
         try{using(var blokada=Zablokuj()){
             if(AplikacjaDziala()){ZapiszLog("Aplikacja działa. Bez budowania i podmiany.");return new WynikAktualizacji {Powod="uruchomiona"};}
             OdzyskajTransakcje();
             string katalogZrodel=Path.Combine(KatalogRepo,"src");string skrotZrodel=await Task.Run(()=>ObliczSkrotZrodel(katalogZrodel)).ConfigureAwait(false);
-            bool poprawne=PoprawneWydanie();var stan=poprawne?OdczytajStan():null;
-            if(poprawne&&stan.sourceHash==skrotZrodel){ZapiszLog("Bez zmian. Zero builda.");return new WynikAktualizacji {Powod="bez-zmian"};}
+            string poprzedni=PoprawnyPlik();bool poprawne=poprzedni!=null;
+            if(poprzedni==PlikExe&&OdczytajStan().sourceHash==skrotZrodel){ZapiszLog("Bez zmian. Zero builda.");return new WynikAktualizacji {Powod="bez-zmian"};}
             if(!automatycznie){if(!poprawne)throw new InvalidOperationException("Automatyczne budowanie jest wyłączone, a brak poprawnego Release.");ZapiszLog("Automatyczne budowanie wyłączone.");return new WynikAktualizacji {Powod="auto-wylaczone"};}
-            postep("Budowanie najnowszej wersji…");string katalogProby=Path.Combine(KatalogRepo,"build","pending",Guid.NewGuid().ToString("N"));string migawka=Path.Combine(katalogProby,"zrodla"),wynik=Path.Combine(katalogProby,"aplikacja");Directory.CreateDirectory(migawka);
-            foreach(string plik in Zrodla(katalogZrodel))File.Copy(plik,Path.Combine(migawka,Path.GetFileName(plik)));
+            postep("Budowanie najnowszej wersji…");string katalogProby=Path.Combine(KatalogRoboczy(Path.Combine("build","pending")),Guid.NewGuid().ToString("N"));string migawka=Path.Combine(katalogProby,"zrodla"),wynik=Path.Combine(katalogProby,"aplikacja");Directory.CreateDirectory(migawka);
+            SprawdzSciezke(katalogZrodel);
+            foreach(string plik in Zrodla(katalogZrodel)){SprawdzSciezke(plik);File.Copy(plik,Path.Combine(migawka,Path.GetFileName(plik)));}
             if(ObliczSkrotZrodel(migawka)!=skrotZrodel)throw new IOException("Źródła zmieniły się podczas przygotowania kompilacji. Spróbuj ponownie.");
             string powershell=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"System32","WindowsPowerShell","v1.0","powershell.exe");
             await UruchomProces(powershell,"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+Path.Combine(migawka,"buduj.ps1")+"\" -KatalogDocelowy \""+wynik+"\" -Tryb Release",migawka).ConfigureAwait(false);
-            string nowyExe=Path.Combine(wynik,"MapaDyskow.exe");foreach(string plik in new[]{"MapaDyskow.exe","MapaDyskow.exe.config","konfiguracja.json","kompilacja.json"})if(!File.Exists(Path.Combine(wynik,plik)))throw new IOException("Niepełny build: "+plik);
+            string nowyExe=Path.Combine(wynik,nazwaExe);foreach(string plik in plikiWydania)if(plik!="stan-wydania.json"&&!File.Exists(Path.Combine(wynik,plik)))throw new IOException("Niepełny build: "+plik);
             postep("Sprawdzanie nowej wersji…");await UruchomProces(nowyExe,"--test",wynik).ConfigureAwait(false);
-            var nowyStan=new StanWydania {version=AssemblyName.GetAssemblyName(nowyExe).Version.ToString(),sourceHash=skrotZrodel,builtAt=DateTime.UtcNow.ToString("o"),exeSha256=SkrotPliku(nowyExe)};
+            var nowyStan=new StanWydania {version=AssemblyName.GetAssemblyName(nowyExe).Version.ToString(),sourceHash=skrotZrodel,builtAt=DateTime.UtcNow.ToString("o"),exeSha256=SkrotPliku(nowyExe),SkrotKonfiguracjiExe=SkrotPliku(nowyExe+".config")};
             File.WriteAllText(Path.Combine(wynik,"stan-wydania.json"),serializator.Serialize(nowyStan),Encoding.UTF8);
             if(ObliczSkrotZrodel(katalogZrodel)!=skrotZrodel)throw new IOException("Źródła zmieniły się podczas budowania. Release pozostaje bez zmian.");
             if(AplikacjaDziala()){ZapiszLog("Aplikacja została uruchomiona podczas budowania. Publikacja odłożona.");return new WynikAktualizacji {Powod="uruchomiona"};}
@@ -67,21 +104,64 @@ public sealed class WydanieLokalne {
         }
     }
     void Publikuj(string wynik){
-        Directory.CreateDirectory(KatalogRelease);string kopia=Path.Combine(KatalogRelease,"poprzednie",DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(kopia);
+        KatalogRoboczy("release");
+        string kopia=Path.Combine(KatalogRoboczy(Path.Combine("release","poprzednie")),DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(kopia);
         var pliki=plikiWydania.Where(p=>p!="konfiguracja.json"||!File.Exists(Path.Combine(KatalogRelease,p))).ToList();
-        var transakcja=new TransakcjaWydania {Kopia=kopia,Pliki=pliki,Poprzednie=pliki.Where(p=>File.Exists(Path.Combine(KatalogRelease,p))).ToList()};
+        // Migracja obejmuje wyłącznie poprzednią parę EXE i .config z potwierdzonego wydania.
+        bool migracja=PoprawnyPlik()==StaryExe;
+        var wszystkie=migracja?pliki.Concat(plikiMigracji).ToList():pliki;
+        foreach(string plik in wszystkie)SprawdzSciezke(Path.Combine(KatalogRelease,plik));
+        var transakcja=new TransakcjaWydania {Kopia=kopia,Pliki=wszystkie,Poprzednie=wszystkie.Where(p=>File.Exists(Path.Combine(KatalogRelease,p))).ToList()};
         foreach(string plik in transakcja.Poprzednie)File.Copy(Path.Combine(KatalogRelease,plik),Path.Combine(kopia,plik));
         string dziennik=Path.Combine(KatalogRelease,"transakcja.json");ZapiszAtomowo(dziennik,serializator.Serialize(transakcja));
         try{foreach(string plik in pliki){string cel=Path.Combine(KatalogRelease,plik),nowy=Path.Combine(wynik,plik);if(File.Exists(cel))File.Replace(nowy,cel,null);else File.Move(nowy,cel);}
-            if(!PoprawneWydanie())throw new IOException("Weryfikacja opublikowanego Release nie powiodła się.");File.Delete(dziennik);
+            if(PoprawnyPlik()!=PlikExe)throw new IOException("Weryfikacja opublikowanego Release nie powiodła się.");
+            if(migracja)foreach(string nazwa in plikiMigracji){
+                string plik=Path.Combine(KatalogRelease,nazwa);
+                if(SkrotPliku(plik)!=SkrotPliku(Path.Combine(kopia,nazwa)))throw new IOException("Plik poprzedniego wydania zmienił się podczas aktualizacji.");
+                File.Delete(plik);
+            }
+            File.Delete(dziennik);
         }catch{OdzyskajTransakcje();throw;}
     }
-    void OdzyskajTransakcje(){string dziennik=Path.Combine(KatalogRelease,"transakcja.json");if(!File.Exists(dziennik))return;
-        if(AplikacjaDziala())throw new IOException("Nie można odzyskać Release podczas pracy aplikacji.");var transakcja=serializator.Deserialize<TransakcjaWydania>(File.ReadAllText(dziennik,Encoding.UTF8));
-        string kopia=Path.GetFullPath(transakcja.Kopia);if(!kopia.StartsWith(Path.Combine(KatalogRelease,"poprzednie")+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)||transakcja.Pliki.Any(p=>!plikiWydania.Contains(p))||transakcja.Poprzednie.Any(p=>!transakcja.Pliki.Contains(p)))throw new IOException("Niepoprawny dziennik publikacji.");
-        foreach(string plik in transakcja.Pliki){string cel=Path.Combine(KatalogRelease,plik);if(transakcja.Poprzednie.Contains(plik)){string odtworzony=Path.Combine(KatalogRelease,plik+".odzyskiwanie");File.Copy(Path.Combine(kopia,plik),odtworzony,true);if(File.Exists(cel))File.Replace(odtworzony,cel,null);else File.Move(odtworzony,cel);}else if(File.Exists(cel))File.Delete(cel);}
+    void OdzyskajTransakcje(){
+        SprawdzSciezke(KatalogRelease);
+        string dziennik=Path.Combine(KatalogRelease,"transakcja.json");SprawdzSciezke(dziennik);if(!File.Exists(dziennik))return;
+        if(AplikacjaDziala())throw new IOException("Nie można odzyskać Release podczas pracy aplikacji.");
+        var transakcja=serializator.Deserialize<TransakcjaWydania>(File.ReadAllText(dziennik,Encoding.UTF8));
+        if(transakcja==null||transakcja.Pliki==null||transakcja.Poprzednie==null||String.IsNullOrWhiteSpace(transakcja.Kopia))throw new IOException("Niepełny dziennik publikacji.");
+        string kopia=Path.GetFullPath(transakcja.Kopia),poprzednie=Path.Combine(KatalogRelease,"poprzednie");
+        if(!String.Equals(Path.GetDirectoryName(kopia),poprzednie,StringComparison.OrdinalIgnoreCase)
+            ||transakcja.Pliki.Any(p=>!plikiWydania.Contains(p)&&!plikiMigracji.Contains(p))
+            ||transakcja.Poprzednie.Any(p=>!transakcja.Pliki.Contains(p)))throw new IOException("Niepoprawny dziennik publikacji.");
+        SprawdzSciezke(poprzednie);SprawdzSciezke(kopia);
+        if(!Directory.Exists(kopia))throw new IOException("Brak katalogu kopii wydania.");
+        // Sprawdź każdy plik przed pierwszą zmianą. Dziennik nie decyduje o usuwaniu konfiguracji użytkownika.
+        foreach(string plik in transakcja.Pliki)SprawdzSciezke(Path.Combine(KatalogRelease,plik));
+        foreach(string plik in transakcja.Poprzednie){
+            string zrodlo=Path.Combine(kopia,plik);SprawdzSciezke(zrodlo);
+            if(!File.Exists(zrodlo))throw new IOException("Brak pliku kopii wydania: "+plik);
+        }
+        foreach(string plik in transakcja.Pliki){
+            string cel=Path.Combine(KatalogRelease,plik);
+            if(plik=="konfiguracja.json"&&File.Exists(cel))continue;
+            if(transakcja.Poprzednie.Contains(plik)){
+                string odtworzony=cel+"."+Guid.NewGuid().ToString("N")+".odzyskiwanie";
+                File.Copy(Path.Combine(kopia,plik),odtworzony);
+                if(File.Exists(cel))File.Replace(odtworzony,cel,null);else File.Move(odtworzony,cel);
+            }else if(File.Exists(cel))File.Delete(cel);
+        }
         File.Delete(dziennik);ZapiszLog("Odtworzono poprzednie wydanie po przerwanej publikacji.");
     }
-    public void UruchomAplikacje(){using(var blokada=Zablokuj()){if(!AplikacjaDziala())OdzyskajTransakcje();if(!PoprawneWydanie())throw new IOException("Brak poprawnego ostatniego Release.");Process.Start(new ProcessStartInfo(PlikExe){WorkingDirectory=KatalogRelease,UseShellExecute=true});}}
+    public void UruchomAplikacje(){
+        using(var blokada=Zablokuj()){
+            if(AplikacjaDziala())return;
+            OdzyskajTransakcje();
+            string plik=PoprawnyPlik();
+            if(plik==null)throw new IOException("Brak poprawnego ostatniego Release.");
+            Process.Start(new ProcessStartInfo(plik){WorkingDirectory=KatalogRelease,UseShellExecute=false});
+        }
+    }
 }
 }

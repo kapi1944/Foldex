@@ -14,7 +14,7 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 
-namespace MapaDyskow {
+namespace Foldex {
 // Wyszukiwanie zaawansowane: przegląd systemu plików w jawnie wybranym zakresie, warunki na atrybutach i ich zakresach,
 // sortowanie wyników kliknięciem nagłówka. Tylko odczyt: nic nie jest zmieniane ani zapisywane w indeksie.
 public sealed class WarunekWyszukiwania {
@@ -108,7 +108,7 @@ public static class Wyszukiwarka {
                         else{Data(w.Wartosc2,out doo);if(doo<od){var t=od;od=doo;doo=t;}var koniec=doo.AddDays(1);var poczatek=od;test=(e,z)=>{var d=pole(e);return d>=poczatek&&d<koniec;};}}
                     break;}
                 case "Atrybut pliku":{var flaga=Flaga(wartosc);if(flaga==0){blad=przed+"wybierz atrybut.";return null;}bool nie=op=="nie ma";test=(e,z)=>((e.Atrybuty&flaga)!=0)!=nie;break;}
-                case "Duplikat":{bool nie=op=="nie jest w grupie duplikatów";test=(e,z)=>!e.Folder&&(z!=null&&z.JestDuplikatem(e.Sciezka))!=nie;break;}
+                case "Duplikat":{bool nie=op=="nie jest w grupie duplikatów";test=(e,z)=>!e.Folder&&(z!=null&&z.JestDuplikatem(e))!=nie;break;}
                 default:blad=przed+"nieznany atrybut.";return null;
             }
             if(test==null){blad=przed+"nieznany operator.";return null;}
@@ -149,9 +149,9 @@ public static class Wyszukiwarka {
                         if(token.IsCancellationRequested){stan.Przerwane=true;break;}
                         stan.Elementy++;FileAttributes atrybuty;try{atrybuty=info.Attributes;}catch(IOException){stan.Bledy++;continue;}
                         bool folder=(atrybuty&FileAttributes.Directory)!=0;
-                        if(folder&&!kryteria.Systemowe&&(Skaner.Systemowe.Contains(info.Name)||(atrybuty&(FileAttributes.Hidden|FileAttributes.System))==(FileAttributes.Hidden|FileAttributes.System)))continue;
+                        if(folder&&!kryteria.Systemowe&&(Skaner.PomijanyFolder(info.FullName,info.Name)||(atrybuty&(FileAttributes.Hidden|FileAttributes.System))==(FileAttributes.Hidden|FileAttributes.System)))continue;
                         var element=Element(info);
-                        if(test(element,indeks)){if(wyniki.Count>=limit){stan.Limit=true;break;}element.Duplikat=!element.Folder&&indeks.JestDuplikatem(element.Sciezka);wyniki.Add(element);}
+                        if(test(element,indeks)){if(wyniki.Count>=limit){stan.Limit=true;break;}element.Duplikat=!element.Folder&&indeks.JestDuplikatem(element);wyniki.Add(element);}
                         // Bez przechodzenia przez linki/junction (pętle, inne woluminy).
                         if(folder&&kryteria.Podfoldery&&(atrybuty&FileAttributes.ReparsePoint)==0){var podfolder=info as DirectoryInfo;if(podfolder!=null)podfoldery.Add(podfolder);}
                         if(postep!=null&&zegar.ElapsedMilliseconds-ostatni>=250){ostatni=zegar.ElapsedMilliseconds;stan.Znalezione=wyniki.Count;stan.Czas=zegar.Elapsed;postep(stan,wyniki);}
@@ -196,13 +196,17 @@ public static class Wyszukiwarka {
 // Dane z lokalnego indeksu używane przez warunki: potwierdzone duplikaty i rozmiary przeskanowanych folderów.
 // Brak lub błąd indeksu = brak tych informacji (wyszukiwanie po systemie plików działa dalej).
 public sealed class ZrodloIndeksu : IDisposable {
-    Baza baza;readonly HashSet<string> duplikaty=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    Baza baza;readonly Dictionary<string,Tuple<long,double>> duplikaty=new Dictionary<string,Tuple<long,double>>(StringComparer.OrdinalIgnoreCase);
     public ZrodloIndeksu(IEnumerable<string> zakresy,bool wczytajDuplikaty){
         try{if(String.IsNullOrEmpty(Program.Indeks)||(!Baza.WPamieci(Program.Indeks)&&!File.Exists(Program.Indeks)))return;baza=new Baza(Program.Indeks,false);
-            if(wczytajDuplikaty)foreach(string zakres in zakresy){foreach(var r in baza.Zapytaj("SELECT sciezka FROM lokalizacje_duplikatow WHERE (sciezka>? COLLATE NOCASE AND sciezka<? COLLATE NOCASE)",Program.ZakresOd(zakres),Program.ZakresDo(zakres)))duplikaty.Add(Convert.ToString(r[0]));}
+            if(wczytajDuplikaty)foreach(string zakres in zakresy){foreach(var r in baza.Zapytaj("SELECT p.sciezka,p.rozmiar,p.zmiana FROM lokalizacje_duplikatow l JOIN pliki p ON p.sciezka=l.sciezka WHERE l.sciezka>? COLLATE NOCASE AND l.sciezka<? COLLATE NOCASE",Program.ZakresOd(zakres),Program.ZakresDo(zakres)))duplikaty[Convert.ToString(r[0])]=Tuple.Create(Convert.ToInt64(r[1]),Convert.ToDouble(r[2]));}
         }catch(Exception blad){if(blad is OutOfMemoryException)throw;Zamknij();}
     }
-    public bool JestDuplikatem(string sciezka){return duplikaty.Contains(sciezka);}
+    public bool JestDuplikatem(WynikWyszukiwania wpis){
+        Tuple<long,double> dane;
+        return duplikaty.TryGetValue(wpis.Sciezka,out dane)&&!Nosniki.Odlaczony(wpis.Sciezka)&&wpis.Rozmiar==dane.Item1&&
+            Math.Abs((wpis.Zmodyfikowano.ToUniversalTime()-Program.Epoka).TotalSeconds-dane.Item2)<0.000001;
+    }
     public void UzupelnijRozmiar(WynikWyszukiwania w){if(baza==null||!w.Folder||w.Rozmiar>=0)return;try{var wartosc=baza.Wartosc("SELECT rozmiar FROM widok_folderow WHERE sciezka=?",w.Sciezka);if(wartosc!=null&&!(wartosc is DBNull)){w.Rozmiar=Convert.ToInt64(wartosc);w.RozmiarZIndeksu=true;}}catch(Exception blad){if(blad is OutOfMemoryException)throw;Zamknij();}}
     void Zamknij(){if(baza!=null){try{baza.Dispose();}catch(Exception){}baza=null;}}
     public void Dispose(){Zamknij();}
@@ -218,7 +222,7 @@ public sealed class OknoWyszukiwania {
         otworzFolder=otworz;kryteria=Kopia(Kafelki.Ustawienia.OstatnieWyszukiwanie)??new KryteriaWyszukiwania();
         if(!String.IsNullOrEmpty(poczatkowyZakres))kryteria.Zakresy=new List<string>{poczatkowyZakres};
         if(kryteria.Warunki.Count==0)kryteria.Warunki.Add(new WarunekWyszukiwania());
-        Okno=new Window {Title="Wyszukiwanie zaawansowane — Mapa dysków",Width=1320,Height=860,MinWidth=900,MinHeight=560,Background=Program.Kolor("#221A12"),Foreground=Brushes.White,FontFamily=new FontFamily("Segoe UI"),WindowStartupLocation=Program.Wysrodkuj,Left=Program.StartX,Top=Program.StartY};Okno.Resources=Program.Zasoby;
+        Okno=new Window {Title="Wyszukiwanie zaawansowane — Foldex",Width=1320,Height=860,MinWidth=900,MinHeight=560,Background=Program.Kolor("#221A12"),Foreground=Brushes.White,FontFamily=new FontFamily("Segoe UI"),WindowStartupLocation=Program.Wysrodkuj,Left=Program.StartX,Top=Program.StartY};Okno.Resources=Program.Zasoby;
         var uklad=new Grid {Margin=new Thickness(18)};foreach(var wysokosc in new[]{GridLength.Auto,GridLength.Auto,GridLength.Auto,new GridLength(1,GridUnitType.Star),GridLength.Auto})uklad.RowDefinitions.Add(new RowDefinition {Height=wysokosc});Okno.Content=uklad;
 
         // Zakres
@@ -253,7 +257,7 @@ public sealed class OknoWyszukiwania {
         stan=new TextBlock {Foreground=Program.Kolor("#D3C5B1"),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(14,0,0,0),TextTrimming=TextTrimming.CharacterEllipsis,Text="Ustaw zakres i warunki, potem Szukaj (Enter). Sortowanie: kliknij nagłówek kolumny."};akcje.Children.Add(stan);
 
         // Wyniki
-        lista=new DataGrid {AutoGenerateColumns=false,IsReadOnly=true,CanUserAddRows=false,CanUserDeleteRows=false,CanUserSortColumns=true,CanUserReorderColumns=true,CanUserResizeColumns=true,EnableRowVirtualization=true,EnableColumnVirtualization=true,Background=Program.Kolor("#2C2219"),Foreground=Program.Kolor("#F5F1EA"),RowBackground=Program.Kolor("#3A2D20"),AlternatingRowBackground=Program.Kolor("#41331F"),HeadersVisibility=DataGridHeadersVisibility.Column,GridLinesVisibility=DataGridGridLinesVisibility.None,SelectionMode=DataGridSelectionMode.Extended,RowHeight=26};
+        lista=new DataGrid {AutoGenerateColumns=false,IsReadOnly=true,CanUserAddRows=false,CanUserDeleteRows=false,CanUserSortColumns=true,CanUserReorderColumns=true,CanUserResizeColumns=true,EnableRowVirtualization=true,EnableColumnVirtualization=true,Background=Program.Kolor("#2C2219"),Foreground=Program.Kolor("#F5F1EA"),RowBackground=Program.Kolor("#3A2D20"),AlternatingRowBackground=Program.Kolor("#41331F"),HeadersVisibility=DataGridHeadersVisibility.Column,GridLinesVisibility=DataGridGridLinesVisibility.Vertical,VerticalGridLinesBrush=Program.Kolor("#6E5D4A"),SelectionMode=DataGridSelectionMode.Extended,RowHeight=26};
         VirtualizingPanel.SetVirtualizationMode(lista,VirtualizationMode.Recycling);VirtualizingPanel.SetIsVirtualizingWhenGrouping(lista,true);
         Grid.SetRow(lista,3);uklad.Children.Add(lista);
         var ikona=new FrameworkElementFactory(typeof(IkonaPliku));ikona.SetValue(FrameworkElement.WidthProperty,18.0);ikona.SetValue(FrameworkElement.HeightProperty,18.0);ikona.SetBinding(IkonaPliku.ElementProperty,new Binding("Element"));
@@ -272,7 +276,7 @@ public sealed class OknoWyszukiwania {
     }
     static KryteriaWyszukiwania Kopia(KryteriaWyszukiwania zrodlo){if(zrodlo==null)return null;try{return Program.Json.Deserialize<KryteriaWyszukiwania>(Program.Json.Serialize(zrodlo));}catch(Exception){return null;}}
     void Kolumna(string naglowek,string pole,string sortowaniePola,DataGridLength szerokosc,bool doPrawej=false){
-        var styl=new Style(typeof(TextBlock));styl.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center));styl.Setters.Add(new Setter(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis));if(doPrawej)styl.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Right));
+        var styl=new Style(typeof(TextBlock));styl.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center));styl.Setters.Add(new Setter(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis));if(pole!="Nazwa"&&pole!="Lokalizacja"){styl.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center));styl.Setters.Add(new Setter(TextBlock.TextAlignmentProperty,TextAlignment.Center));}
         lista.Columns.Add(new DataGridTextColumn {Header=naglowek,Binding=new Binding(pole),SortMemberPath=sortowaniePola,Width=szerokosc,ElementStyle=styl,CanUserSort=true});
     }
     public void Sortuj(string pole,bool wMalejacym){
@@ -335,7 +339,7 @@ public sealed class OknoWyszukiwania {
         var zadanie=Task.Run(()=>{StanWyszukiwania s;var dane=Wyszukiwarka.Szukaj(kopia,token.Token,(biezacy,czesciowe)=>{string opis=Opis(biezacy,true);int liczba=czesciowe.Count;List<WynikWyszukiwania> migawka=liczba!=pokazane&&liczba<=5000?czesciowe.GetRange(0,liczba):null;dyspozytor.BeginInvoke(new Action(()=>{if(!Object.ReferenceEquals(odwolanie,token))return;stan.Text=opis;if(migawka!=null){pokazane=migawka.Count;lista.ItemsSource=migawka;}}));},out s,Wyszukiwarka.LimitWynikow);return Tuple.Create(dane,s);});
         try{var wynik=await zadanie;wyniki=wynik.Item1;if(sortowanie!=null)Sortuj(sortowanie,malejaco);else{lista.ItemsSource=wyniki;foreach(var k in lista.Columns)k.SortDirection=null;}
             stan.Text=Opis(wynik.Item2,false);long suma=wyniki.Where(w=>!w.Folder&&w.Rozmiar>0).Sum(w=>w.Rozmiar);
-            podsumowanie.Text=wyniki.Count.ToString("N0")+" wyników: "+wyniki.Count(w=>w.Folder).ToString("N0")+" folderów, "+wyniki.Count(w=>!w.Folder).ToString("N0")+" plików o łącznym rozmiarze "+Program.Rozmiar(suma)+". Dwuklik: folder otwiera się w Mapie Dysków, plik w domyślnym programie. Prawy przycisk: więcej akcji.";
+            podsumowanie.Text=wyniki.Count.ToString("N0")+" wyników: "+wyniki.Count(w=>w.Folder).ToString("N0")+" folderów, "+wyniki.Count(w=>!w.Folder).ToString("N0")+" plików o łącznym rozmiarze "+Program.Rozmiar(suma)+". Dwuklik: folder otwiera się w aplikacji Foldex, plik w domyślnym programie. Prawy przycisk: więcej akcji.";
             eksport.IsEnabled=wyniki.Count>0;
         }catch(ArgumentException bladWyszukiwania){stan.Text=bladWyszukiwania.Message;}
         finally{token.Dispose();odwolanie=null;szukaj.IsEnabled=true;anuluj.IsEnabled=false;Zakonczone=true;}
@@ -346,14 +350,19 @@ public sealed class OknoWyszukiwania {
     }
     void Otworz(WynikWyszukiwania w){
         if(w.Folder){if(otworzFolder!=null){otworzFolder(w.Sciezka);if(Okno.Owner!=null)Okno.Owner.Activate();}return;}
-        try{if(!File.Exists(w.Sciezka))throw new IOException("Plik nie jest już dostępny w tej lokalizacji.");System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(w.Sciezka){UseShellExecute=true});}catch(Exception blad){MessageBox.Show(Okno,blad.Message,"Otwieranie pliku");}
+        try{
+            Nosniki.SprawdzDostep(w.Sciezka);
+            var plik=new FileInfo(w.Sciezka);
+            if(!plik.Exists||plik.Length!=w.Rozmiar||plik.LastWriteTimeUtc!=w.Zmodyfikowano.ToUniversalTime())
+                throw new IOException("Wynik jest nieaktualny. Wyszukaj plik ponownie.");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(w.Sciezka){UseShellExecute=true});}catch(Exception blad){MessageBox.Show(Okno,blad.Message,"Otwieranie pliku");}
     }
     ContextMenu Menu(){
         var menu=new ContextMenu();
         Func<string,Action<WynikWyszukiwania>,MenuItem> pozycja=(tekst,akcja)=>{var p=new MenuItem {Header=tekst};p.Click+=(s,e)=>{var w=lista.SelectedItem as WynikWyszukiwania;if(w!=null)akcja(w);};return p;};
         menu.Items.Add(pozycja("Otwórz",Otworz));
-        menu.Items.Add(pozycja("Pokaż w Mapie Dysków (folder nadrzędny)",w=>{if(otworzFolder!=null){otworzFolder(w.Lokalizacja);if(Okno.Owner!=null)Okno.Owner.Activate();}}));
-        menu.Items.Add(pozycja("Pokaż w Eksploratorze Windows",w=>{try{System.Diagnostics.Process.Start("explorer.exe","/select,\""+w.Sciezka+"\"");}catch(Exception blad){MessageBox.Show(Okno,blad.Message,"Eksplorator");}}));
+        menu.Items.Add(pozycja("Pokaż w aplikacji Foldex (folder nadrzędny)",w=>{if(otworzFolder!=null){otworzFolder(w.Lokalizacja);if(Okno.Owner!=null)Okno.Owner.Activate();}}));
+        menu.Items.Add(pozycja("Pokaż w Eksploratorze Windows",w=>{try{Nosniki.SprawdzDostep(w.Sciezka);System.Diagnostics.Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"/select,\""+w.Sciezka+"\"");}catch(Exception blad){MessageBox.Show(Okno,blad.Message,"Eksplorator");}}));
         var kopiuj=new MenuItem {Header="Kopiuj ścieżki zaznaczonych"};kopiuj.Click+=(s,e)=>{var sciezki=lista.SelectedItems.Cast<WynikWyszukiwania>().Select(w=>w.Sciezka).ToList();if(sciezki.Count>0)Program.Kopiuj(String.Join("\r\n",sciezki));};menu.Items.Add(kopiuj);
         return menu;
     }

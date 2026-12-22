@@ -10,7 +10,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace MapaDyskow {
+namespace Foldex {
 public sealed class ProfilPlytki {
     public bool Wlaczona {get;set;} public double Przezroczystosc {get;set;} public double Rozmycie {get;set;} public double Zaokraglenie {get;set;}
     public double Rozmiar {get;set;} public double Padding {get;set;} public string Kolor {get;set;} public string TrybKoloru {get;set;}
@@ -19,7 +19,13 @@ public sealed class ProfilPlytki {
     public ProfilPlytki(){Wlaczona=true;Przezroczystosc=72;Rozmycie=20;Zaokraglenie=6;Rozmiar=112;Padding=12;Kolor="#9A8F80";TrybKoloru="Automatyczny";Obramowanie="Subtelne";KolorObramowania="#E7E1D7";AlfaObramowania=18;Grubosc=1;Szklo="Subtelny";Refleks="Subtelny";Ksztalt="Lekko zaokrąglony";RamkaMiniatury=true;Ikona=80;}
 }
 public sealed class Wyglad {
-    public List<UkladKolumn> Kolumny=new List<UkladKolumn>(); public Dictionary<string,UkladFolderu> UkladyFolderow=new Dictionary<string,UkladFolderu>(StringComparer.OrdinalIgnoreCase); public bool FolderyNaPoczatku=true; public bool PanelSzczegolow=true; public double SzerokoscPanelu=360; public Dictionary<string,bool> SekcjePanelu=new Dictionary<string,bool>();
+    public List<ProfilSkanowania> ProfileSkanowania=new List<ProfilSkanowania>();
+    public ProfilSkanowania OstatniSkan;
+    public string ProfilStartowy;
+    public bool OdswiezPrzyStarcie;
+    public List<string> ZakresySkanu=new List<string>();
+    public bool TylkoZaznaczone,UkryjOdlaczone;
+    public List<UkladKolumn> Kolumny=new List<UkladKolumn>(); public Dictionary<string,UkladFolderu> UkladyFolderow=new Dictionary<string,UkladFolderu>(StringComparer.OrdinalIgnoreCase); public bool FolderyNaPoczatku=true; public List<string> WykluczeniaSkanu=new List<string>(); public bool PanelSzczegolow=true; public double SzerokoscPanelu=360; public Dictionary<string,bool> SekcjePanelu=new Dictionary<string,bool>();
     public Dictionary<string,string> KluczeMiniatur=new Dictionary<string,string>();
     public double SkalaDuzych {get;set;} public double SkalaKompaktowych {get;set;}
     public double SkalaMiniaturDuplikatow {get;set;}
@@ -52,7 +58,25 @@ public static class Kafelki {
     // Po wyczyszczeniu miniatur (okno Miejsce) licznik limitu 5000 jest liczony od nowa przy następnym zapisie.
     public static void ZapomnijLicznikMiniatur(){lock(blokada)zapisaneMiniatury=-1;}
     static bool RezerwujMiniature(string katalog){lock(blokada){if(zapisaneMiniatury<0)zapisaneMiniatury=Directory.EnumerateFiles(katalog,"*.png").Take(5000).Count();if(zapisaneMiniatury>=5000)return false;zapisaneMiniatury++;return true;}}
-    public static void Wczytaj(){string sciezka=Path.Combine(Program.Katalog,"wyglad.json");if(File.Exists(sciezka)){try{Ustawienia=Program.Json.Deserialize<Wyglad>(File.ReadAllText(sciezka));MigrujPalete(Ustawienia);Ustawienia.Widoki=new Dictionary<string,string>(Ustawienia.Widoki,StringComparer.OrdinalIgnoreCase);Ustawienia.UkladyFolderow=new Dictionary<string,UkladFolderu>(Ustawienia.UkladyFolderow??new Dictionary<string,UkladFolderu>(),StringComparer.OrdinalIgnoreCase);if(Ustawienia.SekcjePanelu==null)Ustawienia.SekcjePanelu=new Dictionary<string,bool>();if(Ustawienia.Kolumny==null)Ustawienia.Kolumny=new List<UkladKolumn>();if(Ustawienia.OsobneProfile)Ustawienia.ProfileZainicjalizowane=true;}catch{Ustawienia=new Wyglad();}}}
+    public static void Wczytaj(){
+        string sciezka=Path.Combine(Program.Katalog,"wyglad.json");
+        if(!File.Exists(sciezka))return;
+        try{
+            var u=Program.Json.Deserialize<Wyglad>(File.ReadAllText(sciezka));
+            MigrujPalete(u);
+            u.Widoki=new Dictionary<string,string>(u.Widoki??new Dictionary<string,string>(),StringComparer.OrdinalIgnoreCase);
+            u.UkladyFolderow=new Dictionary<string,UkladFolderu>(u.UkladyFolderow??new Dictionary<string,UkladFolderu>(),StringComparer.OrdinalIgnoreCase);
+            if(u.SekcjePanelu==null)u.SekcjePanelu=new Dictionary<string,bool>();
+            if(u.Kolumny==null)u.Kolumny=new List<UkladKolumn>();
+            if(u.OsobneProfile)u.ProfileZainicjalizowane=true;
+            if(u.ZakresySkanu==null)u.ZakresySkanu=new List<string>();
+            if(u.WykluczeniaSkanu==null)u.WykluczeniaSkanu=new List<string>();
+            if(u.ProfileSkanowania==null)u.ProfileSkanowania=new List<ProfilSkanowania>();
+            u.ProfileSkanowania.RemoveAll(p=>p==null||String.IsNullOrWhiteSpace(p.Nazwa));
+            if(ProfilSkanowania.Startowy(u)==null)u.OdswiezPrzyStarcie=false;
+            Ustawienia=u;
+        }catch{Ustawienia=new Wyglad();}
+    }
     // Paleta 1.3 (bursztyn + ciemny turkus): zapisane dawne wartości domyślne (niebieskawe) zamieniamy na nowe domyślne.
     // Kolory zmienione ręcznie przez użytkownika zostają bez zmian.
     static void MigrujPalete(Wyglad u){
@@ -69,7 +93,15 @@ public static class Kafelki {
             if(u.KoloryKategorii.TryGetValue("Zdjęcie",out kolor)&&String.Equals(kolor,"#69A99D",StringComparison.OrdinalIgnoreCase))u.KoloryKategorii["Zdjęcie"]="#3FA7A3";
         }
     }
-    public static void Zapisz(){File.WriteAllText(Path.Combine(Program.Katalog,"wyglad.json"),Program.Json.Serialize(Ustawienia),System.Text.Encoding.UTF8);}
+    public static void Zapisz(){
+        string cel=Path.Combine(Program.Katalog,"wyglad.json");
+        string tymczasowy=cel+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            File.WriteAllText(tymczasowy,Program.Json.Serialize(Ustawienia),System.Text.Encoding.UTF8);
+            if(File.Exists(cel))File.Replace(tymczasowy,cel,null);
+            else File.Move(tymczasowy,cel);
+        }finally{if(File.Exists(tymczasowy))File.Delete(tymczasowy);}
+    }
     public static string Kategoria(Wiersz w){if(w.Systemowy)return "System";if(w.Rodzaj=="folder")return "Folder";string e=Path.GetExtension(w.Sciezka).ToLowerInvariant();if(Zawiera(e,".jpg .jpeg .png .webp .bmp .gif .tif .tiff .heic .avif .raw .dng"))return "Zdjęcie";if(Zawiera(e,".mp4 .mkv .avi .mov .wmv .webm .m4v .mts .mpeg"))return "Film";if(Zawiera(e,".flac .mp3 .wav .aac .ogg .m4a .wma .opus"))return "Audio";if(Zawiera(e,".xlsx .xls .csv .ods"))return "Arkusz";if(Zawiera(e,".pdf .doc .docx .txt .rtf .odt .ppt .pptx"))return "Dokument";if(Zawiera(e,".zip .7z .rar .tar .gz .bz2 .xz"))return "Archiwum";if(Zawiera(e,".iso .img .vhd .vhdx .bak .wim .tib"))return "Obraz dysku / backup";if(Zawiera(e,".exe .msi .msix .com"))return "Program";if(Zawiera(e,".cs .js .ts .tsx .py .json .xml .ini .yaml .yml .html .css .dll .ps1 .bat .cmd .sql .config"))return "Kod / konfiguracja";return "Nierozpoznany";}
     static bool Zawiera(string e,string typy){return e!=""&&typy.Split(' ').Contains(e);}
     public static string Symbol(string typ){switch(typ){case "Folder":return "📁";case "System":return "🔒";case "Zdjęcie":return "📷";case "Film":return "🎬";case "Audio":return "♫";case "Arkusz":return "▦";case "Dokument":return "▤";case "Archiwum":return "▣";case "Program":return "⚙";case "Obraz dysku / backup":return "▰";case "Kod / konfiguracja":return "{ }";default:return "?";}}
@@ -124,9 +156,12 @@ public static class Kafelki {
         if(typ=="Film"){var symbol=Program.Tekst("▶",16,"#FFFFFF");symbol.Margin=new Thickness(0);podglad.Children.Add(new Border {Background=Program.Kolor("#88000000"),CornerRadius=new CornerRadius(6),Padding=new Thickness(8,4,8,4),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Child=symbol});
             if(czas.HasValue){var opis=Program.Tekst(((long)czas.Value.TotalMinutes)+":"+czas.Value.Seconds.ToString("00"),10,"#FFFFFF");opis.Margin=new Thickness(0);podglad.Children.Add(new Border {Background=Program.Kolor("#AA000000"),CornerRadius=new CornerRadius(4),Padding=new Thickness(4,2,4,2),Margin=new Thickness(4),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom,Child=opis});}}
     }
-    public static async Task<MetadaneKafelka> Metadane(Wiersz w,CancellationToken token){token.ThrowIfCancellationRequested();string klucz=w.Sciezka+"|"+w.Rozmiar+"|"+w.Zmiana.ToString("R",System.Globalization.CultureInfo.InvariantCulture);string poprzedni;lock(blokada){if(Ustawienia.KluczeMiniatur.TryGetValue(klucz,out poprzedni))klucz=poprzedni;}lock(blokada){MetadaneKafelka gotowe;if(pamiec.TryGetValue(klucz,out gotowe))return gotowe;}await pracownicy.WaitAsync(token);try{return await Task.Run(()=>{token.ThrowIfCancellationRequested();var dane=new MetadaneKafelka();try{var plik=new FileInfo(w.Sciezka);if(!plik.Exists||(plik.Attributes&(FileAttributes.ReparsePoint|FileAttributes.Offline))!=0||(((int)plik.Attributes)&0x440000)!=0)return dane;dane.Utworzenie=plik.CreationTime;string typ=Kategoria(w);if(typ=="Film"||typ=="Audio"||typ=="Dokument")MetadaneWindows.Uzupelnij(w,dane);if(typ=="Zdjęcie"){
-            // Bez plików roboczych miniatura powstaje tylko w RAM (pamięć 256 pozycji), bez dane\miniatury.
-            bool naDysku=!Program.BezPlikowRoboczych;string katalog=Path.Combine(Program.Katalog,"dane","miniatury");if(naDysku)Directory.CreateDirectory(katalog);string nazwa;using(var hash=System.Security.Cryptography.SHA256.Create())nazwa=BitConverter.ToString(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(klucz))).Replace("-","")+".png";string sciezka=Path.Combine(katalog,nazwa);
+    public static async Task<MetadaneKafelka> Metadane(Wiersz w,CancellationToken token){
+        token.ThrowIfCancellationRequested();
+        if(Nosniki.Odlaczony(w.Sciezka))return new MetadaneKafelka();
+        string klucz=w.Sciezka+"|"+w.Rozmiar+"|"+w.Zmiana.ToString("R",System.Globalization.CultureInfo.InvariantCulture);string poprzedni;lock(blokada){if(Ustawienia.KluczeMiniatur.TryGetValue(klucz,out poprzedni))klucz=poprzedni;}lock(blokada){MetadaneKafelka gotowe;if(pamiec.TryGetValue(klucz,out gotowe))return gotowe;}await pracownicy.WaitAsync(token);try{return await Task.Run(()=>{token.ThrowIfCancellationRequested();var dane=new MetadaneKafelka();try{Nosniki.SprawdzElement(w);var plik=new FileInfo(w.Sciezka);if(!plik.Exists||(plik.Attributes&(FileAttributes.ReparsePoint|FileAttributes.Offline))!=0||(((int)plik.Attributes)&0x440000)!=0)return dane;dane.Utworzenie=plik.CreationTime;string typ=Kategoria(w);if(typ=="Film"||typ=="Audio"||typ=="Dokument")MetadaneWindows.Uzupelnij(w,dane);if(typ=="Zdjęcie"){
+            // Tylko w próbach używamy dyskowej pamięci miniatur.
+            bool naDysku=Program.TrybTestowy&&!Program.BezPlikowRoboczych;string katalog=Path.Combine(Program.Katalog,"dane","miniatury");if(naDysku)Directory.CreateDirectory(katalog);string nazwa;using(var hash=System.Security.Cryptography.SHA256.Create())nazwa=BitConverter.ToString(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(klucz))).Replace("-","")+".png";string sciezka=Path.Combine(katalog,nazwa);
             if(naDysku&&File.Exists(sciezka)){var obraz=new BitmapImage();obraz.BeginInit();obraz.CacheOption=BitmapCacheOption.OnLoad;obraz.UriSource=new Uri(sciezka);obraz.EndInit();obraz.Freeze();dane.Miniatura=obraz;}
             else if(plik.Length<=128*1024*1024){using(var strumien=new FileStream(w.Sciezka,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){var dekoder=BitmapDecoder.Create(strumien,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None);dane.Szerokosc=dekoder.Frames[0].PixelWidth;dane.Wysokosc=dekoder.Frames[0].PixelHeight;if((long)dane.Szerokosc*dane.Wysokosc>100000000)return dane;strumien.Position=0;var obraz=new BitmapImage();obraz.BeginInit();obraz.CacheOption=BitmapCacheOption.OnLoad;if(dane.Szerokosc>=dane.Wysokosc)obraz.DecodePixelWidth=256;else obraz.DecodePixelHeight=256;obraz.StreamSource=strumien;obraz.EndInit();obraz.Freeze();dane.Miniatura=obraz;if(naDysku&&RezerwujMiniature(katalog)){var zapis=new PngBitmapEncoder();zapis.Frames.Add(BitmapFrame.Create(obraz));using(var cel=new FileStream(sciezka,FileMode.CreateNew,FileAccess.Write,FileShare.Read))zapis.Save(cel);File.WriteAllText(sciezka+".json",Program.Json.Serialize(new[]{dane.Szerokosc,dane.Wysokosc}));}}}
             if(naDysku&&dane.Szerokosc==0&&File.Exists(sciezka+".json")){int[] wymiary=Program.Json.Deserialize<int[]>(File.ReadAllText(sciezka+".json"));dane.Szerokosc=wymiary[0];dane.Wysokosc=wymiary[1];}

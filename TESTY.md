@@ -51,12 +51,12 @@ do nowej próby. Nie kopiuje istniejącego indeksu, ustawień ani cache.
 Konfiguracja testowa pochodzi z `src\konfiguracja.json`. Wszystkie skany,
 hashe, hardlinki, zmiany nazw i tworzenie folderów dotyczą sztucznych danych.
 
-Zestaw obejmuje 16 raportowanych grup: skaner, SHA-256 i duplikaty,
+Zestaw obejmuje 35 grup testów. Sprawdza skaner, SHA-256 i duplikaty,
 hardlinki, anulowanie i rollback, cache miniaturek, agregację folderów,
 ochronę źródeł, sortowanie, operacje plikowe, historię Back/Forward oraz WPF.
 WPF sprawdza m.in. F5, rename, ikony i Szczegóły, Ctrl+scroll, zaznaczenie,
 kolumny oraz wirtualizację 100000 modeli. Runner sprawdza też obecność
-33 zrzutów PNG i 2 raportów tekstowych na konfigurację.
+36 zrzutów PNG i 2 raportów tekstowych na konfigurację.
 
 ## Skaner: próbki i niedostępne foldery
 
@@ -66,9 +66,13 @@ kolumny oraz wirtualizację 100000 modeli. Runner sprawdza też obecność
 
 Próba na 210 sztucznych plikach zaczyna się bez `dane\hashe.sqlite`. Anuluje skan w połowie obliczania SHA-256, po sprawdzeniu zapisu partii z osobnego połączenia. Weryfikuje rollback indeksu, zapis ostatniej niepełnej partii oraz liczniki próbek i SHA-256 przy kolejnym skanie. Zmiana treści przy tym samym rozmiarze i przesunięciu czasu modyfikacji o 0,5 ms wymusza odczyt zmienionego pliku. Osobna próba z uszkodzonym `hashe.sqlite` sprawdza przeliczenie hashy, integralność indeksu i poprawną grupę duplikatów. Dotychczasowy test rollbacku pozostaje w zestawie.
 
-### Bez plików roboczych
+### Trwałość, profile i prezentacja wyników
 
-`BezPlikowRoboczych` przełącza aplikację w tryb zwykłego uruchomienia na pustej instalacji: skan do indeksu w pamięci (pełny wynik, grupa duplikatów, `quick_check`), ponowny skan bez liczenia skrótów, miniatura PNG w pamięci, odczyt podczas otwartej transakcji zapisu i drugi zapis czekający na zatwierdzenie. Na końcu katalog instalacji musi być pusty. Osobna próba usuwa pliki starszej wersji i zostawia `wyglad.json` oraz cudzy plik w `dane`. Smoke test sprawdza dodatkowo, że po starcie i zamknięciu okna nie ma katalogu `dane` ani innych plików niż program, konfiguracja i `wyglad.json`.
+Na pustej instalacji okno korzysta z pustego indeksu w pamięci. Pierwszy skan tworzy trwałą bazę. Osobna próba w pamięci sprawdza równoczesny odczyt i zapis, miniatury oraz zachowanie wykluczeń. Testy profili i indeksu sprawdzają m.in. powrót A → B → A bez skanu, nieznaną próbkę, daty podfolderów, anulowanie drugiego zakresu, zmianę identyfikatora woluminu, ukrywanie odłączonych nośników i obliczanie odzysku. Zmiana identyfikatora w bazie to symulacja. Zrzuty 61 i 62 obejmują skalę 100% oraz układ WPF przeskalowany do 150%.
+
+### Pomiar responsywności
+
+Uruchom `.\src\testuj-wydajnosc.ps1`. Skrypt tworzy osobną kompilację Release z 50 tys. wpisów, 25 tys. grup i stroną 200 wyników. Po rozgrzewce zapisuje po pięć czasów sortowania i otwierania duplikatów. Podczas skanu mierzy opóźnienie obsługi zdarzeń okna. Wyniki trafiają do `build\pomiary-foldex\<id>\aplikacja\pomiary.json`.
 
 ### Lekki skan
 
@@ -122,14 +126,15 @@ wszystkich kodeków ani podglądów rzeczywistych filmów.
 
 ## Launcher i smoke test
 
-`launcher\testuj-launcher.ps1` buduje launcher i wykonuje 7 scenariuszy na
+`launcher\testuj-launcher.ps1` buduje launcher i wykonuje 8 scenariuszy na
 kopii źródeł w `build\testy-launchera`: brak zmian/zero builda, poprawną
-publikację, błąd kompilacji bez zmian Release, ustawienia, ochronę działającego
+publikację, migrację z poprzedniej nazwy programu, błąd kompilacji bez zmian Release, ustawienia, ochronę działającego
 EXE, odzyskiwanie transakcji oraz GUI okna błędu. Szczegóły: [LAUNCHER.md](LAUNCHER.md).
 
 `src\smoke-test.ps1` sprawdza świeży build, puste katalogi i indeks, otwarcie
-okna, ponowny start, pierwszy skan sztucznego folderu i zachowanie danych po
-rebuildzie. Wynik zapisuje w `build\testy\smoke-<id>\wynik.json`.
+okna, odtworzenie trzech plików i grupy w kolejnym procesie bez skanu,
+odświeżanie profilem startowym, ochronę uszkodzonej bazy i pliku tylko do odczytu
+oraz zachowanie danych po ponownej kompilacji. Wynik zapisuje w `build\testy\smoke-<id>\wynik.json`.
 
 Testy GUI najlepiej uruchamiać kolejno w tej samej sesji pulpitu. Podczas audytu
 2026-10-02 smoke uruchomiony równolegle z testami launchera raz przekroczył

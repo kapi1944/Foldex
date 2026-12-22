@@ -8,7 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 
-namespace MapaDyskow {
+namespace Foldex {
 public static class TestyOperacji {
     public static void Wymagaj(bool warunek,string opis){if(!warunek)throw new InvalidOperationException("TEST OPERACJI: "+opis);}
     static void Konflikt(Action akcja,string opis){bool odmowa=false;try{akcja();}catch(IOException){odmowa=true;}Wymagaj(odmowa,opis);}
@@ -20,6 +20,12 @@ public static class TestyOperacji {
         foreach(string nazwa in new[]{"a\\b","a/b","a:b","a*b","a?b","a\"b","a<b","a>b","a|b","CON","con.txt","PRN","AUX","NUL","COM1","COM9.txt","LPT1","LPT9","x.","x ","",new string('a',256)})Wymagaj(OperacjePlikowe.Waliduj(nazwa)!="","Walidacja: "+nazwa);
         Wymagaj(OperacjePlikowe.Waliduj("Zdjęcia 2025")==""&&OperacjePlikowe.Waliduj("COM10")=="","Poprawna nazwa");
         Wymagaj(OperacjePlikowe.DlugoscZaznaczenia("IMG_20230604_103544.jpg",true)==19,"Zaznaczenie bez rozszerzenia");Wymagaj(OperacjePlikowe.ZmieniaRozszerzenie("foto.jpg","foto.png")&&!OperacjePlikowe.ZmieniaRozszerzenie("foto.jpg","Foto.JPG"),"Zmiana rozszerzenia");
+        Konflikt(()=>OperacjePlikowe.NowyFolder(Program.Katalog),"Ochrona katalogu aplikacji");
+        string audyt=Program.KatalogAudytu;
+        try{
+            Program.KatalogAudytu=Path.Combine(korzen,"audyt");
+            Konflikt(()=>OperacjePlikowe.ZmienNazwe(korzen,"inna-nazwa",true),"Ochrona rodzica katalogu audytu");
+        }finally{Program.KatalogAudytu=audyt;}
         string pierwszy=OperacjePlikowe.NowyFolder(korzen),drugi=OperacjePlikowe.NowyFolder(korzen);Wymagaj(Directory.Exists(pierwszy)&&Path.GetFileName(pierwszy)=="Nowy folder"&&Path.GetFileName(drugi)=="Nowy folder (2)","Tworzenie i numerowanie");
         string dziecko=OperacjePlikowe.NowyFolder(pierwszy);File.WriteAllText(Path.Combine(dziecko,"plik.txt"),"treść");OperacjePlikowe.OdswiezFolder(dziecko);
         var historia=new HistoriaLokalizacji();historia.Dodaj(new StanLokalizacji {Sciezka=korzen});historia.Dodaj(new StanLokalizacji {Sciezka=pierwszy,Scroll=55,Strona=2,Widok="Kompaktowe kafelki",SkalaKompaktowych=75});historia.Dodaj(new StanLokalizacji {Sciezka=dziecko,Zaznaczenie=Path.Combine(dziecko,"plik.txt")});
@@ -56,6 +62,16 @@ public sealed partial class OknoGlowne {
         Renderuj(Okno,Path.Combine(zrzuty,"11-nawigacja.png"));
         WykonajSkrot(SkrotKlawisza(Key.N,ModifierKeys.Control|ModifierKeys.Shift,false));Oczekuj(()=>edycjaNazwy!=null);Renderuj(Okno,Path.Combine(zrzuty,"12-nowy-folder-inline.png"));TestyOperacji.Wymagaj(edycjaNazwy.Text=="Nowy folder","Nowy folder edytowany inline");edycjaNazwy.Text="Utworzony w GUI";TestyOperacji.Wymagaj(ZatwierdzNazwe(),"Zatwierdzenie nowego folderu");Oczekuj(()=>ostatnie.Any(w=>w.Nazwa=="Utworzony w GUI"));Okno.UpdateLayout();
         EdytujNazwe(ostatnie.First(w=>w.Nazwa=="Utworzony w GUI"));TestyOperacji.Wymagaj(edycjaNazwy!=null,"Rename folder inline");edycjaNazwy.Text="Album";TestyOperacji.Wymagaj(!ZatwierdzNazwe()&&edycjaNazwy!=null,"Konflikt zachowuje edycję");edycjaNazwy.Text="zła?";TestyOperacji.Wymagaj(!ZatwierdzNazwe()&&edycjaNazwy!=null,"Walidacja zachowuje edycję");edycjaNazwy.Text="Folder po zmianie";TestyOperacji.Wymagaj(ZatwierdzNazwe(),"Rename folder GUI");Oczekuj(()=>ostatnie.Any(w=>w.Nazwa=="Folder po zmianie"));Okno.UpdateLayout();
+        WykonajSkrot(SkrotKlawisza(Key.F,ModifierKeys.Control,false));
+        szukaj.Text="*.JPG";Oczekuj(()=>ostatnie.Count>0&&ostatnie.All(w=>w.Nazwa.EndsWith(".jpg",StringComparison.OrdinalIgnoreCase)));
+        WykonajSkrot(SkrotKlawisza(Key.L,ModifierKeys.Control,false));
+        TestyOperacji.Wymagaj(szukaj.Text==korzen&&aktywnyFiltr=="*.JPG","Adres zachowuje filtr");
+        szukaj.Text=album;
+        szukaj.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(Okno),Environment.TickCount,Key.Enter){RoutedEvent=UIElement.PreviewKeyDownEvent});
+        Oczekuj(()=>folder==album&&ostatnie.Count==1&&aktywnyFiltr=="");
+        Historia(-1);Oczekuj(()=>folder==korzen&&szukaj.Text=="*.JPG"&&ostatnie.Any(w=>w.Nazwa=="wakacje.jpg"));
+        szukaj.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(Okno),Environment.TickCount,Key.Escape){RoutedEvent=UIElement.PreviewKeyDownEvent});
+        Oczekuj(()=>ostatnie.Count>=4&&aktywnyFiltr=="");
         var plik=ostatnie.First(w=>w.Nazwa=="wakacje.jpg");EdytujNazwe(plik);TestyOperacji.Wymagaj(edycjaNazwy.SelectionLength==7,"Zaznaczone tylko imię pliku");Renderuj(Okno,Path.Combine(zrzuty,"13-rename-inline.png"));edycjaNazwy.Text="plik-renamed.jpg";var enter=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(Okno),Environment.TickCount,Key.Enter){RoutedEvent=UIElement.PreviewKeyDownEvent};edycjaNazwy.RaiseEvent(enter);Oczekuj(()=>edycjaNazwy==null&&ostatnie.Any(w=>w.Nazwa=="plik-renamed.jpg"));Okno.UpdateLayout();EdytujNazwe(ostatnie.First(w=>w.Nazwa=="plik-renamed.jpg"));edycjaNazwy.Text="anulowane.jpg";var esc=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(Okno),Environment.TickCount,Key.Escape){RoutedEvent=UIElement.PreviewKeyDownEvent};edycjaNazwy.RaiseEvent(esc);TestyOperacji.Wymagaj(edycjaNazwy==null&&!File.Exists(Path.Combine(korzen,"anulowane.jpg")),"ESC anuluje");
         EdytujNazwe(ostatnie.First(w=>w.Nazwa=="plik-renamed.jpg"));edycjaNazwy.Text="plik-renamed.txt";OdpowiedzNaOstrzezenie(false,Path.Combine(zrzuty,"15-ostrzezenie-rozszerzenie.png"));TestyOperacji.Wymagaj(!ZatwierdzNazwe()&&File.Exists(Path.Combine(korzen,"plik-renamed.jpg")),"Anulowanie zmiany rozszerzenia");OdpowiedzNaOstrzezenie(true,null);TestyOperacji.Wymagaj(ZatwierdzNazwe(),"Potwierdzenie zmiany rozszerzenia");Oczekuj(()=>ostatnie.Any(w=>w.Nazwa=="plik-renamed.txt"));
         Kafelki.Ustawienia.Widoki[KluczWidoku()]="Duże kafelki";PokazWybranyWidok();Okno.UpdateLayout();EdytujNazwe(ostatnie.First(w=>w.Nazwa=="plik-renamed.txt"));TestyOperacji.Wymagaj(edycjaNazwy!=null,"Edycja na kafelku");Renderuj(Okno,Path.Combine(zrzuty,"16-rename-kafelek.png"));edycjaNazwy.Text="plik-kafelek.txt";TestyOperacji.Wymagaj(ZatwierdzNazwe(),"Rename z kafelka");Oczekuj(()=>ostatnie.Any(w=>w.Nazwa=="plik-kafelek.txt"));

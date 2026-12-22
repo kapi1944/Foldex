@@ -6,7 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 
-namespace MapaDyskow {
+namespace Foldex {
 public static class TestyWidokow {
     public static void Uruchom(List<string> wyniki){
         var pierwszy=new Wiersz {Nazwa="Film 2",Sciezka="Film 2.mp4",Rodzaj="plik",Rozmiar=500000000,Zmiana=200,Utworzenie=new DateTime(2025,1,1),Pliki=2,Podfoldery=2,Kopie=2,MetadanePodgladu=new MetadaneKafelka {Szerokosc=100,Wysokosc=100,Czas=TimeSpan.FromSeconds(20)}};

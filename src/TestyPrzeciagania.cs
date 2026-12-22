@@ -5,7 +5,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Interop;
 
-namespace MapaDyskow {
+namespace Foldex {
 // Przeciąganie wychodzi wyłącznie jako kopia, upuszczenie do aplikacji nigdy nie zgadza się na przeniesienie,
 // a okno w trakcie przesuwania jest półprzezroczyste i potem wraca do pełnego krycia.
 public static class TestyPrzeciagania {

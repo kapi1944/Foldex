@@ -2,7 +2,7 @@
 
 ## Zakres i workflow
 
-Pracuj wyłącznie w `C:\GitHub\Projects\Mapa_Dysków`. Stary workspace Codexa można odczytać jako referencję, lecz nie modyfikować ani usuwać. Na początku przeczytaj README i ARCHITECTURE, sprawdź `git status` oraz aktualny kod. Nie implementuj ponownie istniejących funkcji i nie włączaj do commita cudzych zmian.
+Pracuj wyłącznie w bieżącym repozytorium Foldex. Stary workspace Codexa można odczytać jako referencję, lecz nie modyfikować ani usuwać. Na początku przeczytaj README i ARCHITECTURE, sprawdź `git status` oraz aktualny kod. Nie implementuj ponownie istniejących funkcji i nie włączaj do commita cudzych zmian.
 
 1. Ustal najmniejszy zakres wynikający z zadania. Nazwy nowych funkcji, zmiennych i komentarze zapisuj po polsku; zachowuj wymagane kontrakty zewnętrzne.
 2. Zmieniaj lokalny moduł, bez globalnych abstrakcji i refactorów dla porządku. Obecne części `OknoGlowne` są klasą partial, nie niezależnymi serwisami.
@@ -21,7 +21,7 @@ Pracuj wyłącznie w `C:\GitHub\Projects\Mapa_Dysków`. Stary workspace Codexa m
 
 ## Zasady nowych funkcji
 
-Zwykłe uruchomienie nie zapisuje plików roboczych: indeks, skróty i miniatury są w pamięci, na dysk trafia tylko `wyglad.json`. Nowa funkcja nie może tego zmieniać bez decyzji użytkownika; trwały zapis zostaje wyłącznie w trybach testowych.
+Foldex zachowuje indeks i skróty między uruchomieniami. Zwykłe otwarcie programu w trybie ręcznym nie uruchamia skanu. Skan przy starcie wymaga włączenia odświeżania wybranego profilu. Miniatury pozostają w RAM. Zachowuj zgodność z zapisanymi ustawieniami, profilami oraz lokalnym indeksem.
 
 System plików pozostaje źródłem aktualnej zawartości folderu. SQLite jest warstwą analityczną. F5, zmiana widoku i zaznaczenie nie uruchamiają pełnego rescanu. Rekursję i kosztowne hashowanie uruchamiaj tylko w wyraźnie wybranym zakresie analizy, z anulowaniem i komunikatem postępu.
 

@@ -9,7 +9,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace MapaDyskow {
+namespace Foldex {
 public static class TestyEksploratoraPanelu {
     public static void Przygotuj(string katalog,string obraz){
         Directory.CreateDirectory(katalog);File.Copy(obraz,Path.Combine(katalog,"zdjecie.png"));

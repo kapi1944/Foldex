@@ -6,7 +6,7 @@ using System.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace MapaDyskow {
+namespace Foldex {
 // Podglądy w trybie duplikatów: skala, progi dekodowania, cache, miniatura zdjęcia i przebieg audio (sztuczny WAV).
 public static class TestyPodgladow {
     static void Wymagaj(bool warunek,string opis){TestyOperacji.Wymagaj(warunek,"Podglądy: "+opis);}

@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Threading;
 
-namespace MapaDyskow {
+namespace Foldex {
 // Testy próbek, niedostępnych folderów i pamięci hashy na sztucznych danych w katalogu próby.
 public static class TestySkanera {
     static void Wymagaj(bool warunek,string opis){if(!warunek)throw new InvalidOperationException("TEST: "+opis);}
@@ -143,18 +143,22 @@ public static class TestySkanera {
             Wymagaj(!Directory.EnumerateFileSystemEntries(instalacja).Any(),"Skan, skróty i miniatury nie zapisują niczego w katalogu aplikacji");
             var pozycje=MiejsceAplikacji.Policz(Program.Katalog,indeks,Program.PlikIndeksu).ToDictionary(p=>p.Klucz);
             Wymagaj(pozycje["pamiec"].Bajty>0&&pozycje["indeks"].Bajty==0,"Okno Miejsce pokazuje wyniki w RAM i brak indeksu na dysku");
+            var poprzednieWykluczenia=Kafelki.Ustawienia.WykluczeniaSkanu;
+            try{
+                Kafelki.Ustawienia.WykluczeniaSkanu=new List<string>{Path.Combine(zrodla,"podfolder"),"",@"C:\",Path.Combine(zrodla,"nie-istnieje")};
+                Wymagaj(Skaner.Wykluczenia(Kafelki.Ustawienia.WykluczeniaSkanu).Count==2,"Wykluczenia pomijają puste wpisy i korzeń dysku");
+                Skaner.Skanuj(zrodla,true,CancellationToken.None,s=>{});
+                using(var baza=new Baza(indeks,false))Wymagaj(Liczba(baza,"SELECT count(*) FROM pliki")==2&&Liczba(baza,"SELECT count(*) FROM pliki WHERE sciezka LIKE '%podfolder%'")==0&&Liczba(baza,"SELECT count(*) FROM grupy_duplikatow")==0,"Wyłączony folder znika z widoku profilu, a pozostałe pliki są widoczne");
+                bool odmowa=false;try{Skaner.Skanuj(Path.Combine(zrodla,"podfolder"),false,CancellationToken.None,s=>{});}catch(IOException){odmowa=true;}
+                Wymagaj(odmowa,"Skan wyłączonego folderu jest odrzucany z komunikatem");
+                Kafelki.Ustawienia.WykluczeniaSkanu=new List<string>();Skaner.Skanuj(zrodla,true,CancellationToken.None,s=>{});
+                using(var baza=new Baza(indeks,false))Wymagaj(Liczba(baza,"SELECT count(*) FROM pliki")==3&&Liczba(baza,"SELECT lokalizacje FROM grupy_duplikatow")==2,"Po przywróceniu folderu kolejny skan indeksuje go ponownie");
+            }finally{Kafelki.Ustawienia.WykluczeniaSkanu=poprzednieWykluczenia;}
         }finally{
             Program.Katalog=poprzedniKatalog;Program.Indeks=poprzedniIndeks;Program.PlikIndeksu=poprzedniPlik;Program.BezPlikowRoboczych=poprzedniTryb;
             Baza.Zwolnij(indeks);PamiecHashy.ZwolnijPamiec();
         }
-        // Pozostałości starszej wersji: usuwane są tylko jej pliki pomocnicze; cudzy plik w dane i ustawienia zostają.
-        string stara=Path.Combine(katalog,"stara-wersja"),dane=Path.Combine(stara,"dane");Directory.CreateDirectory(Path.Combine(dane,"miniatury"));
-        foreach(string nazwa in new[]{"indeks.sqlite","indeks.sqlite-wal","hashe.sqlite","pomiary-skanu.csv"})File.WriteAllBytes(Path.Combine(dane,nazwa),new byte[100]);
-        File.WriteAllBytes(Path.Combine(dane,"miniatury",new string('A',64)+".png"),new byte[100]);File.WriteAllText(Path.Combine(dane,"moje.txt"),"nie ruszać");File.WriteAllText(Path.Combine(stara,"wyglad.json"),"{}");
-        var usuniete=MiejsceAplikacji.UsunPozostalosci(stara,Path.Combine(dane,"indeks.sqlite"));
-        Wymagaj(usuniete.Pliki==5&&usuniete.Bajty==500,"Usunięto 5 plików pomocniczych starszej wersji: "+usuniete.Pliki);
-        Wymagaj(File.Exists(Path.Combine(dane,"moje.txt"))&&File.Exists(Path.Combine(stara,"wyglad.json"))&&!Directory.Exists(Path.Combine(dane,"miniatury")),"Cudzy plik i ustawienia zostają, pusty katalog miniatur znika");
-        wyniki.Add("Bez plików roboczych: indeks i skróty w RAM, miniatura w pamięci, odczyt i zapis przy blokadzie, pusty katalog aplikacji, usuwanie pozostałości: OK");
+        wyniki.Add("Indeks tymczasowy przed zapisem, miniatura w pamięci i odczyt przy blokadzie: OK");
     }
     // Odczyt z potoku bez danych blokuje wątek w Windows tak jak plik trzymany przez inny program.
     // Anulowanie musi przerwać to wywołanie, a nie czekać, aż system sam je zwolni.
@@ -242,6 +246,14 @@ public static class TestySkanera {
         string ukryty=Path.Combine(zablokowany,"ukryty.txt"),widoczny=Path.Combine(dostepny,"widoczny.txt");
         File.WriteAllBytes(ukryty,new byte[]{1,2,3});File.WriteAllBytes(widoczny,new byte[]{4,5});
         Skaner.Skanuj(zakres,true,CancellationToken.None,s=>{});
+        double dataRodzica,dataPodfolderu;
+        using(var baza=new Baza(Program.Indeks,false))
+            dataRodzica=Convert.ToDouble(baza.Wartosc("SELECT ostatni_skan FROM widok_folderow WHERE sciezka=?",zakres));
+        Skaner.Skanuj(zablokowany,true,CancellationToken.None,s=>{});
+        using(var baza=new Baza(Program.Indeks,false)){
+            Wymagaj(Convert.ToDouble(baza.Wartosc("SELECT ostatni_skan FROM widok_folderow WHERE sciezka=?",zakres))==dataRodzica,"Skan dziecka zachowuje datę rodzica");
+            dataPodfolderu=Convert.ToDouble(baza.Wartosc("SELECT ostatni_skan FROM widok_folderow WHERE sciezka=?",zablokowany));
+        }
         var informacje=new DirectoryInfo(zablokowany);var zabezpieczenia=informacje.GetAccessControl();
         var regula=new FileSystemAccessRule(WindowsIdentity.GetCurrent().User,FileSystemRights.ListDirectory,AccessControlType.Deny);
         string komunikat=null;bool zablokowano=false;
@@ -253,6 +265,8 @@ public static class TestySkanera {
         if(!zablokowano){wyniki.Add("Niedostępny folder: pominięto, środowisko nie pozwala zablokować listowania");return;}
         using(var baza=new Baza(Program.Indeks,false)){
             Wymagaj(Liczba(baza,"SELECT count(*) FROM zdarzenia WHERE rodzaj='blad_odczytu_folderu' AND sciezka=?",zablokowany)==1,"Zdarzenie o niedostępnym folderze");
+            Wymagaj(Liczba(baza,"SELECT niepelny FROM skany WHERE sciezka=?",zakres)==1&&Nosniki.Opis(ukryty).Contains("nie odświeżono"),"Niepełny skan z opisem niedostępnego podfolderu");
+            Wymagaj(Convert.ToDouble(baza.Wartosc("SELECT ostatni_skan FROM widok_folderow WHERE sciezka=?",zablokowany))==dataPodfolderu,"Brak dostępu zachowuje datę poprzedniego skanu");
             Wymagaj(Liczba(baza,"SELECT count(*) FROM pliki WHERE sciezka=?",ukryty)==1,"Rekord pliku z niedostępnego folderu został zachowany");
             Wymagaj(Liczba(baza,"SELECT count(*) FROM pliki WHERE sciezka=?",widoczny)==1,"Pozostałe foldery są skanowane mimo błędu");
         }

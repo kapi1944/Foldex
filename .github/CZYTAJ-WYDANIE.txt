@@ -1,10 +1,17 @@
-Mapa Dysków — wydanie przenośne
+Foldex — wydanie przenośne
 
-Wymagania: Windows 10/11 x64 z .NET Framework 4.8 (jest w systemie).
+Potrzebujesz Windows 10 lub 11 x64 i .NET Framework 4.8.
 
-1. Rozpakuj folder w dowolne miejsce (np. C:\Programy\MapaDyskow).
-2. Uruchom MapaDyskow.exe. Indeks, pamięć hashy i ustawienia trafią do podfolderu dane obok programu.
-3. Aktualizacja: podmień MapaDyskow.exe (i pozostałe pliki z paczki), folder dane zostaw.
+1. Rozpakuj paczkę do osobnego folderu, w którym możesz zapisywać pliki.
+2. Uruchom Foldex.exe i wybierz „Skanuj…”. Zaznacz dyski lub foldery.
+   W sekcji „Wyjątki” dodaj pełne ścieżki folderów do pominięcia.
+3. Kliknij „Skanuj zaznaczone”. Wyniki i skróty zostaną w folderze dane.
+   Przy następnym uruchomieniu zobaczysz zapisane wyniki. Odświeżanie
+   jest ręczne, dopóki nie wybierzesz profilu startowego.
+4. Aby przełączyć widok zapisanych wyników, wybierz „Zastosuj bez skanu”.
 
-Aplikacja niczego nie usuwa ani nie przenosi bez Twojej akceptacji. Plik exe nie jest podpisany cyfrowo,
-więc Windows SmartScreen może pokazać ostrzeżenie przy pierwszym uruchomieniu ("Więcej informacji" -> "Uruchom mimo to").
+Przed aktualizacją zamknij aplikację. Zachowaj folder dane, konfiguracja.json
+i wyglad.json. Podmień program, plik Foldex.exe.config i kompilacja.json.
+Indeks zawiera ścieżki plików. Zachowaj go dla siebie, gdy udostępniasz program.
+
+Plik wykonywalny nie jest podpisany cyfrowo. Sprawdź pochodzenie paczki przed uruchomieniem.

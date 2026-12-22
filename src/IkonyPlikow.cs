@@ -10,7 +10,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace MapaDyskow {
+namespace Foldex {
 public static class IkonyPlikow {
     [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] struct Informacja {public IntPtr Ikona;public int Indeks;public uint Atrybuty;[MarshalAs(UnmanagedType.ByValTStr,SizeConst=260)]public string Nazwa;[MarshalAs(UnmanagedType.ByValTStr,SizeConst=80)]public string Typ;}
     [DllImport("shell32.dll",EntryPoint="SHGetFileInfoW",CharSet=CharSet.Unicode)]static extern IntPtr PobierzInformacje(string sciezka,uint atrybuty,out Informacja informacje,uint rozmiar,uint flagi);

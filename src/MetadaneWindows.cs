@@ -4,7 +4,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 
-namespace MapaDyskow {
+namespace Foldex {
 public static class MetadaneWindows {
     public static BitmapSource PobierzIkone(string sciezka,int rozmiar){
         FabrykaObrazow fabryka=null;IntPtr bitmapa=IntPtr.Zero;

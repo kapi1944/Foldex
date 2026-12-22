@@ -15,7 +15,7 @@ $ErrorActionPreference='Stop'
 $zegarProby=[Diagnostics.Stopwatch]::StartNew()
 $katalogAplikacji=[IO.Path]::GetFullPath($KatalogDocelowy)
 $nazwaKonfiguracji=[IO.Path]::GetFileName($katalogAplikacji.TrimEnd('\'))
-$exe=Join-Path $katalogAplikacji 'MapaDyskow.exe'
+$exe=Join-Path $katalogAplikacji 'Foldex.exe'
 if(-not (Test-Path -LiteralPath $exe)){throw 'Najpierw uruchom TEST-LOCAL.ps1 lub buduj.ps1.'}
 $metadaneKompilacji=Join-Path $katalogAplikacji 'kompilacja.json'
 if(-not (Test-Path -LiteralPath $metadaneKompilacji)){throw 'Brakuje potwierdzenia kompilacji. Uruchom buduj.ps1.'}
@@ -27,10 +27,10 @@ $katalogWynikow=Join-Path (Split-Path -Parent $PSScriptRoot) ('build\testy\uruch
 $katalogProby=Join-Path $katalogWynikow 'aplikacja'
 New-Item -ItemType Directory -Path $katalogProby | Out-Null
 try{
-foreach($nazwa in @('MapaDyskow.exe','MapaDyskow.exe.config')){Copy-Item -LiteralPath (Join-Path $katalogAplikacji $nazwa) -Destination $katalogProby}
+foreach($nazwa in @('Foldex.exe','Foldex.exe.config')){Copy-Item -LiteralPath (Join-Path $katalogAplikacji $nazwa) -Destination $katalogProby}
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'konfiguracja.json') -Destination $katalogProby
 $katalogAplikacji=$katalogProby
-$exe=Join-Path $katalogAplikacji 'MapaDyskow.exe'
+$exe=Join-Path $katalogAplikacji 'Foldex.exe'
 function Uruchom-Test([string[]]$Argumenty){
     Write-Host ('Test: '+($Argumenty -join ' '))
     $proces=Start-Process -FilePath $exe -ArgumentList $Argumenty -WorkingDirectory $katalogAplikacji -PassThru -WindowStyle Hidden
@@ -57,7 +57,7 @@ $indeks=Get-Content -LiteralPath (Join-Path $katalogAplikacji 'test-indeks.json'
 if($indeks.integralnosc -ne 'ok'){throw 'Niepoprawna integralność indeksu.'}
 $katalogZrzutow=Join-Path $katalogWynikow 'zrzuty'
 Uruchom-Test @('--zrzuty',('"'+$katalogZrzutow+'"'))
-foreach($nazwa in @('01-foldery.png','02-duplikaty.png','03-porownanie.png','04-kompaktowe.png','05-lista.png','06-personalizacja.png','07-skala-75.png','08-skala-125.png','09-zdjecia.png','10-filmy.png','test-ui.txt')){
+foreach($nazwa in @('01-foldery.png','02-duplikaty.png','03-porownanie.png','04-kompaktowe.png','05-lista.png','06-personalizacja.png','07-skala-75.png','08-skala-125.png','09-zdjecia.png','10-filmy.png','04-wyszukiwanie.png','61-profile-100.png','62-profile-150.png','test-ui.txt')){
     if(-not (Test-Path -LiteralPath (Join-Path $katalogZrzutow $nazwa))){throw ('Brakuje materiału UI: '+$nazwa)}
 }
 $wynik=[ordered]@{sukces=$true;utc=[DateTime]::UtcNow.ToString('o');liczba_grup=@($fixture.testy).Count;testy=$fixture;indeks=$indeks;katalog_zrzutow=$katalogZrzutow;katalog_zrzutow_operacji=[IO.Path]::GetFullPath($katalogZrzutowOperacji);sha256_exe=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash;ograniczenia='Renderowanie nie potwierdza manualnych interakcji, wszystkich kodeków ani wydajności GPU.'}

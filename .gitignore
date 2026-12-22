@@ -47,9 +47,9 @@ Thumbs.db
 Desktop.ini
 
 # Lokalne wydania
-MapaDyskow.exe
-MapaDyskow-Launcher.exe
-launcher/MapaDyskow-Launcher.exe.config
+Foldex.exe
+launcher/*-Launcher.exe
+launcher/*-Launcher.exe.config
 launcher/ustawienia.json
 
 # Sekrety i klucze - nie wysylac na GitHuba

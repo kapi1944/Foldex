@@ -8,10 +8,10 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
-namespace MapaDyskow {
+namespace Foldex {
 // Przeciąganie bez przenoszenia danych użytkownika:
 // - na zewnątrz (Eksplorator, poczta, komunikatory) elementy wychodzą wyłącznie jako KOPIA — źródło nigdy nie jest przenoszone ani usuwane;
-// - do aplikacji można upuścić folder lub plik z zewnątrz: Mapa Dysków tylko otwiera jego folder.
+// - do aplikacji można upuścić folder lub plik z zewnątrz: Foldex tylko otwiera jego folder.
 // W trakcie przeciągania przeciągane kafelki i wiersze są półprzezroczyste; po upuszczeniu lub anulowaniu wracają do pełnego krycia.
 public sealed partial class OknoGlowne {
     internal const double KrycieWPrzeciaganiu=0.5;
@@ -67,7 +67,11 @@ public sealed partial class OknoGlowne {
     // Zaznaczenie wygrywa, gdy przeciągany element do niego należy; inaczej przeciągamy tylko wskazany element.
     internal List<Wiersz> ElementyDoPrzeciagniecia(Wiersz wskazany){
         var elementy=zaznaczone.Contains(wskazany)?ostatnie.Where(w=>zaznaczone.Contains(w)).ToList():new List<Wiersz>{wskazany};
-        return elementy.Where(w=>(w.Rodzaj=="plik"&&File.Exists(w.Sciezka))||(w.Rodzaj=="folder"&&Directory.Exists(w.Sciezka))).ToList();
+        return elementy.Where(w=>{
+            if(w.Rodzaj!="plik"&&w.Rodzaj!="folder")return false;
+            try{Nosniki.SprawdzElement(w);return true;}
+            catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
+        }).ToList();
     }
 
     internal static DataObject DaneKopii(IEnumerable<string> sciezki){

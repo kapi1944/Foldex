@@ -9,7 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
-namespace MapaDyskow {
+namespace Foldex {
 public sealed class StanLokalizacji {
     public string Sciezka,Tryb,Widok,Filtr,Zaznaczenie;public int Strona;public double SkalaDuzych,SkalaKompaktowych,Scroll;
 }
@@ -24,18 +24,70 @@ public sealed partial class OknoGlowne {
     HistoriaLokalizacji historia=new HistoriaLokalizacji();StanLokalizacji doPrzywrocenia;bool przywracanie;TextBox edycjaNazwy;bool zatwierdzanie;int wczytanaWersja;string wybierzPoWczytaniu;
     static IEnumerable<DependencyObject> Potomkowie(DependencyObject element){yield return element;for(int i=0;i<VisualTreeHelper.GetChildrenCount(element);i++)foreach(var dziecko in Potomkowie(VisualTreeHelper.GetChild(element,i)))yield return dziecko;}
     ScrollViewer ScrollWidoku(){return Potomkowie(lista.Visibility==Visibility.Visible?(DependencyObject)lista:kafelki).OfType<ScrollViewer>().FirstOrDefault();}
-    StanLokalizacji StanWidoku(){var scroll=ScrollWidoku();return new StanLokalizacji {Sciezka=folder,Tryb=tryb,Filtr=szukaj.Text,Strona=strona,Widok=Convert.ToString(wyborWidoku.SelectedItem),SkalaDuzych=Kafelki.Ustawienia.SkalaDuzych,SkalaKompaktowych=Kafelki.Ustawienia.SkalaKompaktowych,Scroll=scroll==null?0:scroll.VerticalOffset,Zaznaczenie=lista.SelectedItem is Wiersz?((Wiersz)lista.SelectedItem).Sciezka:null};}
+    StanLokalizacji StanWidoku(){var scroll=ScrollWidoku();return new StanLokalizacji {Sciezka=folder,Tryb=tryb,Filtr=aktywnyFiltr,Strona=strona,Widok=Convert.ToString(wyborWidoku.SelectedItem),SkalaDuzych=Kafelki.Ustawienia.SkalaDuzych,SkalaKompaktowych=Kafelki.Ustawienia.SkalaKompaktowych,Scroll=scroll==null?0:scroll.VerticalOffset,Zaznaczenie=lista.SelectedItem is Wiersz?((Wiersz)lista.SelectedItem).Sciezka:null};}
     void ZapamietajStan(){if(historia.Pozycja>=0)historia.Wpisy[historia.Pozycja]=StanWidoku();}
     void FokusNawigacji(){var obszar=(UIElement)Okno.Content;obszar.Focusable=true;Keyboard.Focus(obszar);lista.CurrentCell=new DataGridCellInfo();}
     void PrzyciskiHistorii(){Kontrolka<Button>("Wstecz").IsEnabled=historia.Wstecz;Kontrolka<Button>("Dalej").IsEnabled=historia.Dalej;Kontrolka<Button>("Nadrzedny").IsEnabled=folder!=""&&!String.IsNullOrEmpty(Path.GetDirectoryName(folder.TrimEnd('\\')));Kontrolka<Button>("NowyFolder").IsEnabled=folder!=""&&!zajety;}
-    void PokazBreadcrumb(){var panel=Kontrolka<WrapPanel>("Breadcrumb");panel.Children.Clear();if(folder=="")return;string korzen=Path.GetPathRoot(folder),aktualna=korzen;Action<string,string> dodaj=(nazwa,sciezka)=>{if(panel.Children.Count>0)panel.Children.Add(Program.Tekst(" › ",12,"#CBBDA9"));var przycisk=Program.Przycisk(nazwa,()=>OtworzFolder(sciezka));przycisk.Padding=new Thickness(5,2,5,2);przycisk.ToolTip=sciezka;panel.Children.Add(przycisk);};dodaj("Dysk "+korzen.TrimEnd('\\'),korzen);foreach(string segment in folder.Substring(korzen.Length).Split(new[]{'\\'},StringSplitOptions.RemoveEmptyEntries)){aktualna=Path.Combine(aktualna,segment);dodaj(segment,aktualna);}}
+    void PokazBreadcrumb(){var panel=Kontrolka<StackPanel>("Breadcrumb");panel.Children.Clear();Kontrolka<ScrollViewer>("Segmenty").ScrollToRightEnd();if(folder==""){panel.Children.Add(Program.Tekst("  Szukaj w widoku…",13,"#CBBDA9"));return;}string korzen=Path.GetPathRoot(folder),aktualna=korzen;Action<string,string> dodaj=(nazwa,sciezka)=>{if(panel.Children.Count>0)panel.Children.Add(Program.Tekst(" › ",12,"#CBBDA9"));var przycisk=Program.Przycisk(nazwa,()=>OtworzFolder(sciezka));przycisk.Padding=new Thickness(5,2,5,2);przycisk.ToolTip=sciezka;panel.Children.Add(przycisk);};dodaj("Dysk "+korzen.TrimEnd('\\'),korzen);foreach(string segment in folder.Substring(korzen.Length).Split(new[]{'\\'},StringSplitOptions.RemoveEmptyEntries)){aktualna=Path.Combine(aktualna,segment);dodaj(segment,aktualna);}}
     void Nawiguj(string sciezka){if(edycjaNazwy!=null&&!ZatwierdzNazwe())return;if(tryb=="Folder"&&folder.Equals(sciezka,StringComparison.OrdinalIgnoreCase))return;ZapamietajStan();FokusNawigacji();folder=sciezka;tryb="Folder";strona=0;przywracanie=true;sekcje.SelectedIndex=-1;szukaj.Text="";opoznienie.Stop();przywracanie=false;historia.Dodaj(StanWidoku());doPrzywrocenia=new StanLokalizacji {Scroll=0};PrzyciskiHistorii();OdswiezListe();}
     void Historia(int kierunek){if(edycjaNazwy!=null&&!ZatwierdzNazwe())return;ZapamietajStan();var wpis=historia.Przejdz(kierunek);if(wpis==null)return;FokusNawigacji();przywracanie=true;folder=wpis.Sciezka;tryb=wpis.Tryb;strona=wpis.Strona;sekcje.SelectedItem=tryb=="Folder"?null:tryb;szukaj.Text=wpis.Filtr??"";opoznienie.Stop();Kafelki.Ustawienia.Widoki[KluczWidoku()]=wpis.Widok;Kafelki.Ustawienia.SkalaDuzych=wpis.SkalaDuzych;Kafelki.Ustawienia.SkalaKompaktowych=wpis.SkalaKompaktowych;przywracanie=false;doPrzywrocenia=wpis;PrzyciskiHistorii();OdswiezListe();}
     void Nadrzedny(){if(folder=="")return;string rodzic=Path.GetDirectoryName(folder.TrimEnd('\\'));if(String.IsNullOrEmpty(rodzic))return;if(rodzic.EndsWith(":"))rodzic+="\\";OtworzFolder(rodzic);}
     void PrzywrocStan(){var wpis=doPrzywrocenia;doPrzywrocenia=null;string wybor=wybierzPoWczytaniu??(wpis==null?null:wpis.Zaznaczenie);wybierzPoWczytaniu=null;int wersjaWidoku=wersja;Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(()=>{if(wersjaWidoku!=wersja)return;if(wybor!=null){var element=ostatnie.FirstOrDefault(w=>w.Sciezka.Equals(wybor,StringComparison.OrdinalIgnoreCase));if(element!=null){lista.SelectedItem=element;zaznaczone.Add(element);OdswiezZaznaczenie(kafelki);}}if(wpis!=null){Okno.UpdateLayout();var scroll=ScrollWidoku();if(scroll!=null)scroll.ScrollToVerticalOffset(wpis.Scroll);}}));}
-    public static string SkrotKlawisza(Key klawisz,ModifierKeys modyfikatory,bool tekst){if(modyfikatory==ModifierKeys.Alt){if(klawisz==Key.Left)return "wstecz";if(klawisz==Key.Right)return "dalej";if(klawisz==Key.Up)return "rodzic";}if(modyfikatory==(ModifierKeys.Control|ModifierKeys.Shift)&&klawisz==Key.N)return "nowy";if(modyfikatory==(ModifierKeys.Control|ModifierKeys.Shift)&&klawisz==Key.F)return "wyszukaj";if(klawisz==Key.F5&&modyfikatory==ModifierKeys.None)return "odswiez";if(tekst)return "";if(modyfikatory!=ModifierKeys.None)return "";return klawisz==Key.Back?"wstecz":klawisz==Key.F2?"nazwa":klawisz==Key.F5?"odswiez":klawisz==Key.Enter?"otworz":"";}
+    public static string SkrotKlawisza(Key klawisz,ModifierKeys modyfikatory,bool tekst){if(modyfikatory==ModifierKeys.Alt){if(klawisz==Key.Left)return "wstecz";if(klawisz==Key.Right)return "dalej";if(klawisz==Key.Up)return "rodzic";}if(modyfikatory==(ModifierKeys.Control|ModifierKeys.Shift)&&klawisz==Key.N)return "nowy";if(modyfikatory==(ModifierKeys.Control|ModifierKeys.Shift)&&klawisz==Key.F)return "wyszukaj";if(modyfikatory==ModifierKeys.Control&&klawisz==Key.L)return "adres";if(modyfikatory==ModifierKeys.Control&&klawisz==Key.F)return "filtr";if(klawisz==Key.F5&&modyfikatory==ModifierKeys.None)return "odswiez";if(tekst)return "";if(modyfikatory!=ModifierKeys.None)return "";return klawisz==Key.Back?"wstecz":klawisz==Key.F2?"nazwa":klawisz==Key.F5?"odswiez":klawisz==Key.Enter?"otworz":"";}
     public static string SkrotMyszy(MouseButton przycisk){return przycisk==MouseButton.XButton1?"wstecz":przycisk==MouseButton.XButton2?"dalej":"";}
-    void WykonajSkrot(string akcja){if(akcja=="wyszukaj"){OtworzWyszukiwanie();return;}if(akcja=="wstecz")Historia(-1);else if(akcja=="dalej")Historia(1);else if(akcja=="rodzic")Nadrzedny();else if(akcja=="nowy")UtworzFolder();else if(akcja=="nazwa")EdytujNazwe(lista.SelectedItem as Wiersz);else if(akcja=="odswiez")OdswiezBiezacy();else if(akcja=="otworz"&&lista.SelectedItem is Wiersz)OtworzElement((Wiersz)lista.SelectedItem);}
+    void WykonajSkrot(string akcja){if(akcja=="adres"||akcja=="filtr"){EdytujPasek(akcja=="adres");return;}if(akcja=="wyszukaj"){OtworzWyszukiwanie();return;}if(akcja=="wstecz")Historia(-1);else if(akcja=="dalej")Historia(1);else if(akcja=="rodzic")Nadrzedny();else if(akcja=="nowy")UtworzFolder();else if(akcja=="nazwa")EdytujNazwe(lista.SelectedItem as Wiersz);else if(akcja=="odswiez")OdswiezBiezacy();else if(akcja=="otworz"&&lista.SelectedItem is Wiersz)OtworzElement((Wiersz)lista.SelectedItem);}
+    string aktywnyFiltr="";
+    static bool CzyMaska(string tekst){return tekst!=null&&tekst.Length>2&&tekst.StartsWith("*.",StringComparison.Ordinal);}
+    static string WzorzecFiltra(string tekst){
+        if(!CzyMaska(tekst))return Program.Zawiera(tekst);
+        string wzorzec=Program.Zawiera(tekst.Substring(1));
+        return wzorzec.Substring(0,wzorzec.Length-1);
+    }
+    static bool CzyAdres(string tekst){
+        return tekst.StartsWith(@"\\")||(tekst.Length>=2&&Char.IsLetter(tekst[0])&&tekst[1]==':');
+    }
+    void EdytujPasek(bool adres){
+        szukaj.Focus();
+        szukaj.Text=adres?folder:aktywnyFiltr;
+        szukaj.SelectAll();
+    }
+    void PrzygotujPasek(){
+        Okno.SizeChanged+=(s,e)=>{bool wasko=Okno.ActualWidth<1250;Kontrolka<StackPanel>("Marka").Visibility=wasko?Visibility.Collapsed:Visibility.Visible;var pasek=Kontrolka<DockPanel>("PasekAdresu");Grid.SetColumn(pasek,wasko?0:1);Grid.SetColumnSpan(pasek,wasko?2:1);};
+        var segmenty=Kontrolka<ScrollViewer>("Segmenty");
+        Kontrolka<Button>("OdswiezWidok").Click+=(s,e)=>OdswiezBiezacy();
+        Kontrolka<Button>("Filtruj").Click+=(s,e)=>EdytujPasek(false);
+        segmenty.MouseLeftButtonDown+=(s,e)=>{e.Handled=true;EdytujPasek(true);};
+        segmenty.SizeChanged+=(s,e)=>segmenty.ScrollToRightEnd();
+        szukaj.GotKeyboardFocus+=(s,e)=>segmenty.Visibility=Visibility.Collapsed;
+        szukaj.LostKeyboardFocus+=(s,e)=>{
+            szukaj.Text=aktywnyFiltr;
+            if(aktywnyFiltr=="")segmenty.Visibility=Visibility.Visible;
+        };
+        szukaj.TextChanged+=(s,e)=>{
+            segmenty.Visibility=szukaj.IsKeyboardFocused||szukaj.Text!=""?Visibility.Collapsed:Visibility.Visible;
+            if(CzyAdres(szukaj.Text.Trim().Trim('"'))||aktywnyFiltr==szukaj.Text)return;
+            aktywnyFiltr=szukaj.Text;
+            if(gotowe){opoznienie.Stop();opoznienie.Start();}
+        };
+        szukaj.PreviewKeyDown+=(s,e)=>{
+            if(e.Key==Key.Escape){e.Handled=true;szukaj.Clear();FokusNawigacji();return;}
+            if(e.Key!=Key.Enter)return;
+            e.Handled=true;
+            string adres=szukaj.Text.Trim().Trim('"');
+            if(CzyAdres(adres)){
+                if(adres.Length==2)adres+=@"\";
+                if(adres.Length<3||(adres[1]==':'&&adres[2]!='\\'&&adres[2]!='/')||!Directory.Exists(adres)){
+                    stan.Text="Nie znaleziono folderu lub brak dostępu: "+adres;return;
+                }
+                adres=Path.GetFullPath(adres);
+                if(adres.Length>Path.GetPathRoot(adres).Length)adres=adres.TrimEnd('\\');
+                if(!adres.Equals(folder,StringComparison.OrdinalIgnoreCase)){Nawiguj(adres);return;}
+                szukaj.Clear();
+            }
+            if(opoznienie.IsEnabled){opoznienie.Stop();strona=0;OdswiezListe();}
+            FokusNawigacji();
+        };
+    }
     void PrzygotujNawigacje(){
         Kontrolka<Button>("Wstecz").Click+=(s,e)=>Historia(-1);Kontrolka<Button>("Dalej").Click+=(s,e)=>Historia(1);Kontrolka<Button>("Nadrzedny").Click+=(s,e)=>Nadrzedny();Kontrolka<Button>("NowyFolder").Click+=(s,e)=>UtworzFolder();
         Okno.PreviewKeyDown+=(s,e)=>{var klawisz=e.Key==Key.System?e.SystemKey:e.Key;bool tekst=Keyboard.FocusedElement is TextBoxBase||Keyboard.FocusedElement is PasswordBox||(Keyboard.FocusedElement is ComboBox&&((ComboBox)Keyboard.FocusedElement).IsEditable);string akcja=SkrotKlawisza(klawisz,Keyboard.Modifiers,tekst);if(akcja!=""){e.Handled=true;WykonajSkrot(akcja);}};
@@ -54,7 +106,7 @@ public sealed partial class OknoGlowne {
     }
     bool ZatwierdzNazwe(){if(edycjaNazwy==null)return true;if(zatwierdzanie)return false;var pole=edycjaNazwy;var w=(Wiersz)pole.Tag;string blad=OperacjePlikowe.Waliduj(pole.Text);if(blad!=""){((TextBlock)pole.Resources["Blad"]).Text=blad;Dispatcher.CurrentDispatcher.BeginInvoke(new Action(()=>pole.Focus()));return false;}zatwierdzanie=true;try{
         if(w.Rodzaj=="plik"&&OperacjePlikowe.ZmieniaRozszerzenie(w.Nazwa,pole.Text)&&!PotwierdzRozszerzenie()){pole.Focus();return false;}
-        string stara=w.Sciezka,nowa=OperacjePlikowe.ZmienNazwe(stara,pole.Text,w.Rodzaj=="folder");edycjaNazwy=null;historia.ZmienSciezki(stara,nowa);folder=OperacjePlikowe.Podmien(folder,stara,nowa);foreach(var para in Kafelki.Ustawienia.Widoki.ToList()){string klucz=OperacjePlikowe.Podmien(para.Key,stara,nowa);if(klucz!=para.Key){Kafelki.Ustawienia.Widoki.Remove(para.Key);Kafelki.Ustawienia.Widoki[klucz]=para.Value;}}foreach(var para in Kafelki.Ustawienia.UkladyFolderow.ToList()){string klucz=OperacjePlikowe.Podmien(para.Key,stara,nowa);if(klucz!=para.Key){Kafelki.Ustawienia.UkladyFolderow.Remove(para.Key);Kafelki.Ustawienia.UkladyFolderow[klucz]=para.Value;}}try{Kafelki.Zapisz();}catch(IOException){}catch(UnauthorizedAccessException){}ZapamietajStan();wybierzPoWczytaniu=nowa;ZaladujDyski();OdswiezListe();return true;
+        Nosniki.SprawdzElement(w);string stara=w.Sciezka,nowa=OperacjePlikowe.ZmienNazwe(stara,pole.Text,w.Rodzaj=="folder");edycjaNazwy=null;historia.ZmienSciezki(stara,nowa);folder=OperacjePlikowe.Podmien(folder,stara,nowa);foreach(var para in Kafelki.Ustawienia.Widoki.ToList()){string klucz=OperacjePlikowe.Podmien(para.Key,stara,nowa);if(klucz!=para.Key){Kafelki.Ustawienia.Widoki.Remove(para.Key);Kafelki.Ustawienia.Widoki[klucz]=para.Value;}}foreach(var para in Kafelki.Ustawienia.UkladyFolderow.ToList()){string klucz=OperacjePlikowe.Podmien(para.Key,stara,nowa);if(klucz!=para.Key){Kafelki.Ustawienia.UkladyFolderow.Remove(para.Key);Kafelki.Ustawienia.UkladyFolderow[klucz]=para.Value;}}try{Kafelki.Zapisz();}catch(IOException){}catch(UnauthorizedAccessException){}ZapamietajStan();wybierzPoWczytaniu=nowa;ZaladujDyski();OdswiezListe();return true;
     }catch(Exception wyjatek){((TextBlock)pole.Resources["Blad"]).Text=OperacjePlikowe.Komunikat(wyjatek);pole.Focus();return false;}finally{zatwierdzanie=false;}}
     bool PotwierdzRozszerzenie(){var okno=new Window {Owner=Okno,Title="Zmiana rozszerzenia",Width=470,Height=210,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=Program.Wysrodkuj,Left=Program.StartX,Top=Program.StartY,Background=Program.Kolor("#2C2219")};okno.Resources=Program.Zasoby;var panel=new StackPanel {Margin=new Thickness(20)};okno.Content=panel;panel.Children.Add(Program.Tekst("Zmiana rozszerzenia nazwy pliku może spowodować, że plik stanie się bezużyteczny.\nCzy na pewno chcesz je zmienić?",14,"#FFFFFF"));var przyciski=new StackPanel {Orientation=Orientation.Horizontal};panel.Children.Add(przyciski);przyciski.Children.Add(Program.Przycisk("Zmień",()=>okno.DialogResult=true));var anuluj=Program.Przycisk("Anuluj",()=>okno.DialogResult=false);anuluj.IsCancel=true;przyciski.Children.Add(anuluj);return okno.ShowDialog()==true;}
     void OdswiezBiezacy(){if(edycjaNazwy!=null&&!ZatwierdzNazwe())return;OdswiezListe();}

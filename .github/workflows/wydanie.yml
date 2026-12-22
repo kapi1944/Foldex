@@ -1,4 +1,4 @@
-# Buduje MapaDyskow.exe na Windows (.NET Framework 4.8, csc z systemu).
+# Buduje Foldex.exe na Windows (.NET Framework 4.8, csc z systemu).
 # Push do main: plik do pobrania w zakładce Actions (artefakt, 30 dni).
 # Nowa wersja w src\AssemblyInfo.cs (brak wydania v<wersja>): wydanie na GitHubie z archiwum ZIP i tagiem.
 name: Wydanie
@@ -23,10 +23,10 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           & .\src\buduj.ps1 -KatalogDocelowy build\wydanie -Tryb Release
-          $wersja=[Reflection.AssemblyName]::GetAssemblyName((Resolve-Path build\wydanie\MapaDyskow.exe)).Version.ToString(3)
-          $nazwa="MapaDyskow-$wersja"
+          $wersja=[Reflection.AssemblyName]::GetAssemblyName((Resolve-Path build\wydanie\Foldex.exe)).Version.ToString(3)
+          $nazwa="Foldex-$wersja"
           New-Item -ItemType Directory -Path build\paczka\$nazwa -Force | Out-Null
-          foreach($plik in 'MapaDyskow.exe','MapaDyskow.exe.config','konfiguracja.json','kompilacja.json'){Copy-Item build\wydanie\$plik build\paczka\$nazwa\}
+          foreach($plik in 'Foldex.exe','Foldex.exe.config','konfiguracja.json','kompilacja.json'){Copy-Item build\wydanie\$plik build\paczka\$nazwa\}
           Copy-Item .github\CZYTAJ-WYDANIE.txt build\paczka\$nazwa\CZYTAJ.txt
           Compress-Archive -Path build\paczka\$nazwa -DestinationPath "build\$nazwa.zip" -Force
           "NAZWA=$nazwa" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -58,6 +58,6 @@ jobs:
         with:
           tag_name: v${{ env.WERSJA }}
           target_commitish: ${{ github.sha }}
-          name: Mapa Dysków ${{ env.WERSJA }}
+          name: Foldex ${{ env.WERSJA }}
           body_path: .github/notatki-wydania.md
           files: build/${{ env.NAZWA }}.zip

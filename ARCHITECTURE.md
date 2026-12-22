@@ -1,18 +1,24 @@
-# Architektura Mapy Dysków
+# Architektura aplikacji Foldex
 
 ## Runtime i źródła danych
 
 Jedna aplikacja WPF x64 na .NET Framework, kompilowana systemowym kompilatorem C#. XAML jest zasobem EXE; .NET/WPF, `winsqlite3.dll` i handlery Windows są zależnościami systemowymi. Nie ma backendu, NuGet ani wymaganego środowiska Python.
 
-**Bez plików roboczych.** Zwykłe uruchomienie (`Program.BezPlikowRoboczych`) otwiera indeks jako wspólną bazę SQLite w pamięci (`Baza.BazaWPamieci`, `file:…?mode=memory&cache=shared`), utrzymywaną przez jedno połączenie do końca procesu (`Baza.Utrzymaj`). Połączenia do odczytu mają `read_uncommitted`, więc okno nie czeka na koniec transakcji skanu; blokada zapisu (`SQLITE_LOCKED`) jest ponawiana do 10 s jak `busy_timeout` przy pliku. Pamięć skrótów działa tak samo w osobnej bazie w RAM, miniatury zostają w pamięci podręcznej 256 pozycji, a skaner nie zapisuje dziennika WAL ani `pomiary-skanu.csv`. Tryby testowe (`--test…`, `--zrzuty`) używają pliku z konfiguracji, na którym pracują runnery i launcher; `Program.PlikIndeksu` wskazuje go zawsze, także po to, by okno „Miejsce” mogło usunąć indeks starszej wersji.
+**Wyniki między uruchomieniami.** Foldex otwiera lokalny indeks SQLite i pokazuje zapisane wyniki. Świeża instalacja korzysta z pustej bazy w pamięci do pierwszego skanu. Skan zapisuje wyniki na dysku. Miniatury pozostają w pamięci. Przy odświeżaniu ręcznym sam start nie wylicza próbek ani SHA-256.
 
 `Program.Katalog` wskazuje katalog EXE. `konfiguracja.json`, indeks i ustawienia są lokalne dla instalacji. Przy braku indeksu tworzony jest pusty schemat. Konfiguracja wskazuje bazę względnie, domyślnie `dane\indeks.sqlite`; wyjście poza katalog aplikacji jest odrzucane.
 
 Przepływ zwykłego folderu: **Nawigacja → EksploratorFolderow → system plików**, z dołączeniem dostępnych danych Baza. Przepływ analizy: **jawny zakres skanu → Skaner → Baza → widoki analityczne**. Dane analityczne nie zastępują bieżącego odczytu folderu. F5 nie wywołuje skanera.
 
+### Zakres i profile
+
+`OknoSkanowania.cs` przekazuje skanerowi zaznaczone dyski i foldery. Ustawienia w `wyglad.json` zawierają profile, ostatni wybór, wykluczenia i opcjonalny profil startowy. Wszystkie profile korzystają ze wspólnego indeksu. Wykluczenia obowiązują przy odczycie źródeł i porównywaniu ze starszymi wynikami. Zmiana profilu może odświeżyć widok bez skanowania.
+
+`Nosniki.cs` sprawdza identyfikator woluminu, rozpoznaje odłączone dyski i udostępnia daty skanów. Litera dysku sama nie potwierdza, że podłączony nośnik jest tym samym, którego dotyczy zapisany wynik. Przy operacjach na elementach z indeksu trzeba sprawdzić, czy ścieżka i metadane pozostają aktualne.
+
 ### Pamięć hashy
 
-Skan zapisuje wyniki analizy w jednej transakcji indeksu. `PamiecHashy.cs` używa osobnego połączenia SQLite do `dane\hashe.sqlite` w katalogu aplikacji. Skaner szuka w tej bazie próbki lub SHA-256 przed odczytem treści pliku. Klucz to pełna ścieżka, rozmiar i dokładny czas modyfikacji UTC (w tickach). Skaner sprawdza metadane przed użyciem wyniku i po nim.
+Każdy zakres skanu zapisuje wyniki w osobnej transakcji indeksu. `PamiecHashy.cs` używa osobnego połączenia SQLite do `dane\hashe.sqlite` w katalogu aplikacji. Skaner szuka w tej bazie próbki lub SHA-256 przed odczytem treści pliku. Bierze pod uwagę nośnik, ścieżkę, rozmiar i dokładny czas modyfikacji UTC. Sprawdza metadane przed użyciem wyniku i po nim.
 
 Cache zatwierdza partie po 100 obliczonych wartości oraz końcową niepełną partię przy zamknięciu skanu, także po anulowaniu. Po nagłym zakończeniu procesu można odzyskać zatwierdzone partie. Wycofanie skanu nadal przywraca poprzedni indeks. Brak cache oznacza pustą bazę, a błąd otwarcia, odczytu lub zapisu powoduje kontynuację skanu z obliczaniem hashy na bieżąco. Cache pomija dowiązania w `dane` i kolizje ścieżek z indeksem.
 
@@ -22,7 +28,7 @@ Cache zatwierdza partie po 100 obliczonych wartości oraz końcową niepełną p
 
 ### Pomiar i dziennik skanu
 
-Skaner mierzy czas każdej fazy i liczbę bajtów odczytanych przy hashowaniu. Wynik trafia do komunikatu końcowego, zdarzenia `czas_skanu` (jedno na zakres) i linii w `dane\pomiary-skanu.csv`. Po `COMMIT` skan wykonuje `wal_checkpoint(TRUNCATE)`; przy zajętym indeksie zapisuje zdarzenie `dziennik_odlozony` i kończy się normalnie. `Baza` przechowuje do 64 przygotowanych poleceń na połączenie i resetuje je po każdym użyciu, więc nie zostawia otwartych transakcji odczytu.
+Skaner mierzy czas każdej fazy i liczbę bajtów odczytanych przy obliczaniu skrótów. Wynik trafia do komunikatu końcowego i zdarzenia `czas_skanu`. W trybie testowym zapis trafia także do `dane\pomiary-skanu.csv`. Po `COMMIT` skan wykonuje `wal_checkpoint(TRUNCATE)`. Przy zajętym indeksie zapisuje zdarzenie `dziennik_odlozony` i kończy się normalnie. `Baza` przechowuje do 64 przygotowanych poleceń na połączenie i resetuje je po każdym użyciu, więc nie zostawia otwartych transakcji odczytu.
 
 ## Moduły
 
@@ -50,7 +56,7 @@ Skaner mierzy czas każdej fazy i liczbę bajtów odczytanych przy hashowaniu. W
 
 ## Build, testy i launcher
 
-`src\buduj.ps1` kompiluje wszystkie `src\*.cs`, osadza XAML i manifest, kopiuje konfigurację runtime/wzorcową oraz zapisuje metadane kompilacji. Wzorcowa konfiguracja nie zastępuje istniejącej w katalogu wynikowym. `MapaDyskow.exe.config` wskazuje .NET Framework 4.8; `aplikacja.manifest` określa uprawnienia i DPI.
+`src\buduj.ps1` kompiluje wszystkie `src\*.cs`, osadza XAML i manifest, kopiuje konfigurację runtime/wzorcową oraz zapisuje metadane kompilacji. Wzorcowa konfiguracja nie zastępuje istniejącej w katalogu wynikowym. `Foldex.exe.config` wskazuje .NET Framework 4.8; `aplikacja.manifest` określa uprawnienia i DPI.
 
 Testy `Testy.cs`, `TestyOperacji.cs`, `TestyWidokow.cs`, `TestyEksploratoraPanelu.cs` i `TestySkanera.cs` są częścią EXE. Runner `src\testuj.ps1` tworzy osobną instalację testową, sprawdza jej zgodność z buildem i uruchamia logikę/WPF, integralność indeksu oraz zrzuty. `TEST-LOCAL.ps1` wykonuje ten cykl w Debug i Release.
 

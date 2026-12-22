@@ -1,6 +1,13 @@
 # Historia zmian
 
-Historia obejmuje etap pracy z samodzielnego repo. Wersja aplikacji: **1.3.1.0** (wydanie `v1.3.1` na GitHubie). Wcześniejsze etapy nie otrzymały osobnych numerów Assembly.
+Wersja kompilacji to **1.3.1.0**. Poniżej oddzielono zmiany robocze od dotychczasowych wydań.
+
+## Foldex — zmiany przed wydaniem
+
+- Lokalny indeks i pamięć skrótów pozwalają wrócić do duplikatów po ponownym uruchomieniu programu. Odświeżanie jest domyślnie ręczne.
+- Profile łączą dyski i foldery z wykluczeniami. Porównanie może uwzględniać wcześniejsze wyniki lub tylko zaznaczone lokalizacje.
+- Odłączone nośniki pozostają widoczne z datą skanu. Można je ukryć.
+- Nowe nazwy programu i launchera to `Foldex.exe` i `Foldex-Launcher.exe`. Aktualizacja zachowuje dane i ustawienia oraz obsługuje dziennik poprzedniego wydania.
 
 ## 2026-12-17 — bez plików roboczych
 
@@ -26,7 +33,7 @@ Historia obejmuje etap pracy z samodzielnego repo. Wersja aplikacji: **1.3.1.0**
 
 ## 2026-12-11 — wersja 1.3.0: wydanie na GitHubie
 
-- Workflow `.github/workflows/wydanie.yml` buduje `MapaDyskow.exe` na Windows: po pushu do main plik do pobrania w zakładce Actions, po tagu `v*` wydanie z archiwum ZIP.
+- Workflow `.github/workflows/wydanie.yml` buduje `Foldex.exe` na Windows: po pushu do main plik do pobrania w zakładce Actions, po tagu `v*` wydanie z archiwum ZIP.
 
 ## 2026-12-11 — bursztynowy interfejs z ciemnym turkusem
 
@@ -50,7 +57,7 @@ Historia obejmuje etap pracy z samodzielnego repo. Wersja aplikacji: **1.3.1.0**
 
 - Nowe okno **Wyszukiwanie zaawansowane** (przycisk „Wyszukaj…” lub Ctrl+Shift+F; zakres domyślnie = bieżący folder). Zakres: wiele dysków i folderów, z podfolderami lub bez, opcjonalnie z folderami systemowymi.
 - Warunki łączone „wszystkie (I)” albo „dowolny (LUB)”: nazwa i ścieżka (zawiera / nie zawiera / zaczyna się / kończy się / równa / wzorzec `* ?` / wyrażenie regularne), rozszerzenie, rodzaj (wielokrotny wybór, m.in. Folder, Zdjęcie, Film, Audio, Dokument, Tekst), rozmiar (większy / mniejszy / między, B–TB), daty utworzenia, modyfikacji i dostępu (między włącznie / po / przed / w ostatnich N dniach), atrybuty pliku oraz „w grupie potwierdzonych duplikatów”.
-- Wyniki: sortowanie kliknięciem nagłówka (ponowne kliknięcie odwraca kierunek; nazwy sortowane naturalnie jak w Eksploratorze), dwuklik otwiera folder w Mapie Dysków albo plik w domyślnym programie, menu kontekstowe, eksport CSV, podsumowanie liczby i rozmiaru.
+- Wyniki: sortowanie kliknięciem nagłówka (ponowne kliknięcie odwraca kierunek; nazwy sortowane naturalnie jak w Eksploratorze), dwuklik otwiera folder w aplikacji Foldex albo plik w domyślnym programie, menu kontekstowe, eksport CSV, podsumowanie liczby i rozmiaru.
 - Przeszukiwany jest system plików (nie indeks), bez przechodzenia przez linki/junction, z anulowaniem (Zatrzymaj / Esc) i limitem 200 000 wyników. Rozmiar folderu i informacja o duplikacie pochodzą z indeksu ostatniego skanu. Ostatnie warunki zapisują się w `wyglad.json`.
 - Testy: `TestyWyszukiwania.cs`; zrzut `04-wyszukiwanie.png` w etapie `--zrzuty`.
 

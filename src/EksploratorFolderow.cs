@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 
-namespace MapaDyskow {
+namespace Foldex {
 public static class EksploratorFolderow {
     public static List<Wiersz> Odczytaj(Baza baza,string sciezka,CancellationToken token=default(CancellationToken)){
         token.ThrowIfCancellationRequested();

@@ -8,7 +8,7 @@ $ErrorActionPreference='Stop'
 $zegarProby=[Diagnostics.Stopwatch]::StartNew()
 $startProby=[DateTime]::UtcNow
 & (Join-Path $PSScriptRoot 'buduj-launcher.ps1')
-$proces=Start-Process -FilePath (Join-Path $PSScriptRoot 'MapaDyskow-Launcher.exe') -ArgumentList '--testy' -PassThru -WindowStyle Hidden
+$proces=Start-Process -FilePath (Join-Path $PSScriptRoot 'Foldex-Launcher.exe') -ArgumentList '--testy' -PassThru -WindowStyle Hidden
 try {
     if(-not $proces.WaitForExit(300000)){$proces.Kill();throw 'Testy launchera przekroczyły 5 minut.'}
     $raport=Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'build\testy-launchera') -Filter 'wynik.json' -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1

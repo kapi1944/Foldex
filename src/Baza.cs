@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace MapaDyskow {
+namespace Foldex {
 public sealed class Baza : IDisposable {
     // Baza w pamięci RAM, wspólna dla wszystkich połączeń procesu (cache=shared). Nic nie trafia na dysk;
     // baza istnieje, dopóki trzyma ją połączenie z Utrzymaj, i znika po zamknięciu programu.
@@ -85,7 +85,10 @@ public sealed class Baza : IDisposable {
         if(wynik!=0){ string opis=uchwyt==IntPtr.Zero?"Nie można otworzyć indeksu.":Blad();Dispose();throw new InvalidOperationException(opis); }
         sqlite3_busy_timeout(uchwyt,10000);
         Wykonaj("PRAGMA temp_store=MEMORY");
-        if(!zapis)Wykonaj("PRAGMA query_only=ON");
+        if(!zapis){
+            try{ZakresSkanu.Zastosuj(this,sciezka);Wykonaj("PRAGMA query_only=ON");}
+            catch{Dispose();throw;}
+        }
         // Wspólna baza w pamięci blokuje całe tabele na czas zapisu; odczyt okna nie czeka na koniec skanu.
         if(pamiec&&!zapis)Wykonaj("PRAGMA read_uncommitted=1");
     }

@@ -10,7 +10,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace MapaDyskow {
+namespace Foldex {
 public sealed class DaneInformacji {
     public Dictionary<string,string> Multimedia=new Dictionary<string,string>();
     public BitmapSource Podglad; public string Blad;
@@ -81,14 +81,23 @@ public sealed partial class OknoGlowne {
     async void PokazSzczegoly(Wiersz element){
         RozpocznijInformacje();int numerInformacji=wersjaInformacji;var token=anulowanieInformacji.Token;if(!Kafelki.Ustawienia.PanelSzczegolow)return;
         if(element.Rodzaj=="duplikat"){PokazGrupeDuplikatow(element);return;}
+        if(Nosniki.Odlaczony(element.Sciezka)){
+            szczegoly.Children.Add(Program.Tekst(element.Nazwa,20,"#F9F7F4"));
+            DodajSzczegol("Zapisana lokalizacja",element.Sciezka+Nosniki.Opis(element.Sciezka));
+            DodajSzczegol("Rozmiar w dniu skanu",element.RozmiarTekst);
+            szczegoly.Children.Add(Program.Przycisk("Kopiuj ścieżkę",()=>Program.Kopiuj(element.Sciezka)));
+            return;
+        }
         szczegoly.Children.Add(Program.Tekst("Ładowanie informacji o zaznaczeniu…",12,"#C1B39D"));
         try{var aktualne=await Task.Run(()=>{token.ThrowIfCancellationRequested();FileSystemInfo wpis=element.Rodzaj=="folder"?(FileSystemInfo)new DirectoryInfo(element.Sciezka):new FileInfo(element.Sciezka);wpis.Refresh();return new Wiersz {Nazwa=wpis.Name,Utworzenie=wpis.CreationTime,Dostep=wpis.LastAccessTime,Atrybuty=wpis.Attributes,Zmiana=(wpis.LastWriteTimeUtc-Program.Epoka).TotalSeconds,Rozmiar=element.Rodzaj=="plik"?((FileInfo)wpis).Length:element.Rozmiar};},token);
             if(token.IsCancellationRequested||numerInformacji!=wersjaInformacji)return;
-            if(element.Rodzaj=="plik"&&(element.Rozmiar!=aktualne.Rozmiar||Math.Abs(element.Zmiana-aktualne.Zmiana)>0.000001)){element.WIndeksie=false;element.Hash=null;element.Kopie=0;element.Grupa=0;element.Oznaczenia="Nieprzeanalizowany";}
+            if(element.Rodzaj=="plik"&&(element.Rozmiar!=aktualne.Rozmiar||Math.Abs(element.Zmiana-aktualne.Zmiana)>0.000001)){if(element.WIndeksie)element.Nieaktualny=true;element.WIndeksie=false;element.Hash=null;element.Kopie=0;element.Grupa=0;element.Oznaczenia="Nieprzeanalizowany";}
             element.Rozmiar=aktualne.Rozmiar;element.Utworzenie=aktualne.Utworzenie;element.Dostep=aktualne.Dostep;element.Atrybuty=aktualne.Atrybuty;element.Zmiana=aktualne.Zmiana;
         }catch(Exception blad){if(token.IsCancellationRequested||numerInformacji!=wersjaInformacji)return;element.BladOdczytu=blad.Message;}
         szczegoly.Children.Clear();
         szczegoly.Children.Add(Program.Tekst(element.Nazwa,21,"#F9F7F4"));var podstawowe=SekcjaInformacji("PODSTAWOWE");WartoscInformacji(podstawowe,"Pełna lokalizacja",element.Sciezka);WartoscInformacji(podstawowe,"Typ",element.TypTekst);WartoscInformacji(podstawowe,"Format",element.Rozszerzenie);WartoscInformacji(podstawowe,element.Rodzaj=="folder"?"Rozmiar rekursywny (indeks)":"Rozmiar",element.RozmiarTekst);
+        if(element.Nieaktualny)WartoscInformacji(podstawowe,"Zmieniony plik","Odśwież folder przed wykonaniem operacji.");
+        if(element.WIndeksie)WartoscInformacji(podstawowe,"Indeks",Nosniki.Opis(element.Sciezka).Trim(' ','·'));
         if(element.BladOdczytu!=null)WartoscInformacji(podstawowe,"Odczyt",element.BladOdczytu);
         var akcje=new WrapPanel();podstawowe.Children.Add(akcje);akcje.Children.Add(Program.Przycisk("Otwórz",()=>OtworzElement(element)));akcje.Children.Add(Program.Przycisk(element.Rodzaj=="folder"?"Otwórz w Eksploratorze Windows":"Otwórz lokalizację",()=>{if(element.Rodzaj=="folder")Program.Eksplorator(element.Sciezka);else OtworzFolder(Path.GetDirectoryName(element.Sciezka));}));akcje.Children.Add(Program.Przycisk("Kopiuj ścieżkę",()=>Program.Kopiuj(element.Sciezka)));akcje.Children.Add(Program.Przycisk("Zmień nazwę",()=>EdytujNazwe(element)));
         var daty=SekcjaInformacji("DATY");WartoscInformacji(daty,"Data utworzenia",element.UtworzenieTekst);WartoscInformacji(daty,"Data modyfikacji / aktywności",element.DataTekst);if(element.Dostep.HasValue)WartoscInformacji(daty,"Ostatni dostęp (Windows)",element.Dostep.Value.ToString("yyyy-MM-dd HH:mm"));
@@ -107,7 +116,7 @@ public sealed partial class OknoGlowne {
                 var dane=await MetadaneInformacji.Pobierz(element,token);if(token.IsCancellationRequested||numerInformacji!=wersjaInformacji)return;
                 if(dane.Podglad!=null)szczegoly.Children.Insert(1,new Image {Source=dane.Podglad,MaxHeight=260,Stretch=Stretch.Uniform,Margin=new Thickness(0,10,0,8)});
                 if(dane.Multimedia.Count>0){var multimedia=SekcjaInformacji("MULTIMEDIA / DOKUMENT");foreach(var para in dane.Multimedia.Where(p=>!p.Key.StartsWith("EXIF")))WartoscInformacji(multimedia,para.Key,para.Value);if(dane.Multimedia.Keys.Any(k=>k.StartsWith("EXIF"))){var exif=SekcjaInformacji("EXIF");foreach(var para in dane.Multimedia.Where(p=>p.Key.StartsWith("EXIF")))WartoscInformacji(exif,para.Key,para.Value);}}if(dane.Podglad==null)szczegoly.Children.Add(Program.Tekst("Podgląd niedostępny dla tego formatu lub pliku.",12,"#C1B39D"));if(dane.Blad!=null)szczegoly.Children.Add(Program.Tekst(dane.Blad,12,"#E87A7A"));
-                if(element.Kopie>1){var kopie=await Task.Run(()=>{using(var baza=new Baza(Program.Indeks,false))return Tuple.Create(baza.Zapytaj("SELECT sciezka FROM lokalizacje_duplikatow WHERE grupa=? ORDER BY sciezka LIMIT 100",element.Grupa),baza.Wartosc("SELECT potencjal FROM grupy_duplikatow WHERE id=?",element.Grupa));});if(token.IsCancellationRequested)return;var duplikaty=SekcjaInformacji("DUPLIKATY");WartoscInformacji(duplikaty,"Potwierdzone kopie",element.Kopie.ToString());WartoscInformacji(duplikaty,"Potencjalnie odzyskiwane (grupa)",Program.Rozmiar(Convert.ToInt64(kopie.Item2)));foreach(var r in kopie.Item1)WartoscInformacji(duplikaty,"Lokalizacja",Convert.ToString(r[0]));duplikaty.Children.Add(Program.Przycisk("Porównaj kopie",()=>PokazKopie(element)));}
+                if(element.Kopie>1){var kopie=await Task.Run(()=>{using(var baza=new Baza(Program.Indeks,false))return Tuple.Create(baza.Zapytaj("SELECT sciezka FROM lokalizacje_duplikatow WHERE grupa=? ORDER BY sciezka LIMIT 100",element.Grupa),baza.Wartosc("SELECT potencjal FROM grupy_duplikatow WHERE id=?",element.Grupa));});if(token.IsCancellationRequested)return;var duplikaty=SekcjaInformacji("DUPLIKATY");WartoscInformacji(duplikaty,"Potwierdzone kopie",element.Kopie.ToString());WartoscInformacji(duplikaty,"Potencjalnie odzyskiwane (grupa)",Program.Rozmiar(Convert.ToInt64(kopie.Item2)));foreach(var r in kopie.Item1)WartoscInformacji(duplikaty,"Lokalizacja",Convert.ToString(r[0])+Nosniki.Opis(Convert.ToString(r[0])));duplikaty.Children.Add(Program.Przycisk("Porównaj kopie",()=>PokazKopie(element)));}
             }
         }catch(Exception blad){if(!token.IsCancellationRequested&&numerInformacji==wersjaInformacji)szczegoly.Children.Add(Program.Tekst("Część informacji niedostępna: "+blad.Message,12,"#E87A7A"));}finally{if(numerInformacji==wersjaInformacji)szczegoly.Children.Remove(oczekiwanie);}
     }

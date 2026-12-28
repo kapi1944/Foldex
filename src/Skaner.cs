@@ -140,22 +140,31 @@ public static partial class Skaner {
     static void Zdarzenie(Baza baza,string sciezka,string rodzaj,string opis){baza.Wykonaj("INSERT INTO zdarzenia VALUES(?,?,?)",sciezka,rodzaj,opis);}
     // Skan działa na wątku o obniżonym priorytecie: okno aplikacji i inne programy pozostają płynne,
     // a gdy procesor jest wolny, skan dostaje go w całości. Poprzedni priorytet wątku wraca po skanie.
-    public static string Skanuj(string podanyKorzen,bool hashe,CancellationToken token,Action<string> postep,List<string> poprzednie=null,bool ostatniZakres=true){
+    public static string Skanuj(string podanyKorzen,bool hashe,CancellationToken token,Action<string> postep,List<string> poprzednie=null,bool ostatniZakres=true,Action<string> prosto=null){
         var watek=Thread.CurrentThread;var poprzedni=watek.Priority;
-        try{if(poprzedni>ThreadPriority.BelowNormal)watek.Priority=ThreadPriority.BelowNormal;return SkanujZakres(podanyKorzen,hashe,token,postep,poprzednie,ostatniZakres);}
+        try{if(poprzedni>ThreadPriority.BelowNormal)watek.Priority=ThreadPriority.BelowNormal;return SkanujZakres(podanyKorzen,hashe,token,postep,poprzednie,ostatniZakres,prosto);}
         finally{watek.Priority=poprzedni;}
     }
-    static string SkanujZakres(string podanyKorzen,bool hashe,CancellationToken token,Action<string> postep,List<string> poprzednie,bool ostatniZakres){
+    // Dysk sieciowy i litera utworzona poleceniem subst nie mają identyfikatora woluminu.
+    static OdmowaSkanu BrakNosnika(string korzen){
+        var rodzaj=new DriveInfo(Path.GetPathRoot(korzen)).DriveType;
+        return new OdmowaSkanu(rodzaj==DriveType.Network
+                ?"To dysk sieciowy (udostępniony folder). Foldex skanuje tylko dyski podłączone do tego komputera. Aby sprawdzić te pliki, uruchom Foldex na komputerze, na którym leżą."
+                :"Foldex nie rozpoznał tego dysku. Skanuje tylko zwykłe dyski i pendrive’y, a nie dodatkowe litery prowadzące do folderów. Wybierz folder pod jego właściwą literą.",
+            "Nie można rozpoznać nośnika: Windows nie podał identyfikatora woluminu dla "+Path.GetPathRoot(korzen)+" (typ dysku: "+rodzaj+"). Tak jest dla udziałów sieciowych i liter utworzonych poleceniem subst. Bez identyfikatora Foldex nie odróżni nośników i mógłby uznać ten sam plik za kopię.");
+    }
+    static string SkanujZakres(string podanyKorzen,bool hashe,CancellationToken token,Action<string> postep,List<string> poprzednie,bool ostatniZakres,Action<string> prosto){
         Interlocked.Increment(ref LiczbaSkanow);
-        string korzen=Path.GetFullPath(podanyKorzen);if(!Regex.IsMatch(korzen,@"^[a-zA-Z]:\\"))throw new IOException("Obsługiwane są lokalne ścieżki dysków Windows.");if(korzen.Length>3)korzen=korzen.TrimEnd('\\');if(!Directory.Exists(korzen))throw new IOException("Folder nie istnieje lub dysk jest niedostępny.");
-        if(WZakresie(korzen,Program.Katalog.TrimEnd('\\'))||(!String.IsNullOrEmpty(Program.KatalogAudytu)&&WZakresie(korzen,Program.KatalogAudytu.TrimEnd('\\'))))throw new IOException("Katalog aplikacji i wyników audytu jest wyłączony, aby nie indeksować własnej bazy.");
-        if(((int)File.GetAttributes(korzen)&AtrybutyPomijane)!=0)throw new IOException("Nie skanuję dowiązań ani folderów wymagających pobrania z chmury.");
+        string korzen=Path.GetFullPath(podanyKorzen);if(!Regex.IsMatch(korzen,@"^[a-zA-Z]:\\"))throw new OdmowaSkanu(@"Wybierz folder na dysku, np. D:\Zdjęcia.","Obsługiwane są lokalne ścieżki dysków Windows zaczynające się od litery. Adresy sieciowe (\\\\komputer\\folder) nie są obsługiwane.");if(korzen.Length>3)korzen=korzen.TrimEnd('\\');if(!Directory.Exists(korzen))throw new OdmowaSkanu("Nie znaleziono folderu. Sprawdź, czy dysk jest podłączony i czy folder nie został przeniesiony lub usunięty.","Folder nie istnieje lub dysk jest niedostępny.");
+        if(WZakresie(korzen,Program.Katalog.TrimEnd('\\'))||(!String.IsNullOrEmpty(Program.KatalogAudytu)&&WZakresie(korzen,Program.KatalogAudytu.TrimEnd('\\'))))throw new OdmowaSkanu("To folder samego programu Foldex, dlatego jest pomijany. Wybierz inny folder.","Katalog aplikacji i wyników audytu jest wyłączony, aby nie indeksować własnej bazy.");
+        if(((int)File.GetAttributes(korzen)&AtrybutyPomijane)!=0)throw new OdmowaSkanu("Ten folder to skrót do innego miejsca albo jego pliki są tylko w chmurze. Wybierz właściwy folder na dysku lub najpierw pobierz pliki.","Foldex nie skanuje dowiązań (junction, symlink) ani folderów wymagających pobrania z chmury (atrybuty offline lub recall).");
         var wykluczone=Wykluczenia(Kafelki.Ustawienia.WykluczeniaSkanu);
-        if(wykluczone.Any(w=>WZakresie(korzen,w)))throw new IOException("Ten folder jest wyłączony ze skanowania. Usuń wyłączenie w oknie skanowania, aby go zindeksować.");
+        if(wykluczone.Any(w=>WZakresie(korzen,w)))throw new OdmowaSkanu("Ten folder jest na liście wyjątków. Usuń go z wyjątków, jeśli chcesz go przeskanować.","Folder lub jego folder nadrzędny jest wyłączony ze skanowania w bieżącym profilu.");
         token.ThrowIfCancellationRequested();
-        Nosniki.SprawdzDostep(korzen);
         string wolumin=Nosniki.Id(korzen);
-        if(wolumin=="")throw new IOException("Nie można rozpoznać nośnika.");
+        if(wolumin=="")throw BrakNosnika(korzen);
+        if(!Nosniki.Dostepny(korzen))throw new OdmowaSkanu("Pod tą literą jest teraz inny dysk niż przy poprzednim skanie. Podłącz poprzedni dysk.","Identyfikator woluminu "+Path.GetPathRoot(korzen)+" różni się od zapisanego w indeksie.");
+        Nosniki.SprawdzDostep(korzen);
         Program.ZapewnijZapis();
         long licznik=0,hashowane=0,bledyHasha=0;int pominiete=0,niedostepne=0;var foldery=new Dictionary<string,StanFolderu>(StringComparer.OrdinalIgnoreCase);var stos=new Stack<string>();stos.Push(korzen);
         using(var przerwanie=new PrzerwanieIo(token))
@@ -174,7 +183,7 @@ public static partial class Skaner {
                     List<WpisFolderu> wpisy;
                     try{
                         if(((int)File.GetAttributes(sciezka)&AtrybutyPomijane)!=0)throw new IOException("Folder zmienił się w czasie skanu.");
-                        wpisy=WPlikach(()=>WpisyFolderu(sciezka,token));}catch(Exception blad){if(sciezka.Equals(korzen,StringComparison.OrdinalIgnoreCase))throw new IOException("Niepełny odczyt "+sciezka+". Poprzedni indeks tego zakresu zachowano. "+blad.Message,blad);Zdarzenie(baza,sciezka,"blad_odczytu_folderu",blad.Message);stan.Uwagi="Folder niedostępny przy skanie — zachowano poprzednie dane";niedostepne++;continue;}
+                        wpisy=WPlikach(()=>WpisyFolderu(sciezka,token));}catch(Exception blad){if(sciezka.Equals(korzen,StringComparison.OrdinalIgnoreCase))throw new OdmowaSkanu("Nie udało się otworzyć folderu. Poprzednie wyniki zostały zachowane.","Niepełny odczyt "+sciezka+". Poprzedni indeks tego zakresu zachowano. "+blad.Message,blad);Zdarzenie(baza,sciezka,"blad_odczytu_folderu",blad.Message);stan.Uwagi="Folder niedostępny przy skanie — zachowano poprzednie dane";niedostepne++;continue;}
                     foreach(var wpis in wpisy){token.ThrowIfCancellationRequested();int atrybuty=wpis.Atrybuty;bool jestFolder=wpis.JestFolderem;
                         if((atrybuty&AtrybutyPomijane)!=0){Zdarzenie(baza,wpis.Sciezka,"pominiety_link_lub_chmura","Skan aplikacji: bez przechodzenia przez linki i bez pobierania plików offline.");pominiete++;continue;}
                         if(jestFolder&&wykluczone.Any(w=>wpis.Sciezka.Equals(w,StringComparison.OrdinalIgnoreCase))){
@@ -190,7 +199,7 @@ public static partial class Skaner {
                     }
                 }
                 pomiar.Zakoncz("spis");
-                postep(korzen+" • aktualizowanie indeksu");
+                postep(korzen+" • zapisuję wyniki");
                 token.ThrowIfCancellationRequested();
                 // Zastępujemy wyłącznie rekordy własnego indeksu, nigdy pliki na dyskach.
                 baza.Wykonaj("DELETE FROM pliki WHERE (sciezka=? COLLATE NOCASE OR (sciezka>? COLLATE NOCASE AND sciezka<? COLLATE NOCASE)) AND sciezka NOT IN(SELECT sciezka FROM nowe_pliki) AND NOT EXISTS(SELECT 1 FROM zdarzenia z WHERE z.rodzaj IN ('niskopriorytetowy_pominiety','pominiety_link_lub_chmura','blad_odczytu_folderu') AND (pliki.sciezka=z.sciezka COLLATE NOCASE OR substr(pliki.sciezka,1,length(z.sciezka)+1)=z.sciezka||char(92)))",korzen,Program.ZakresOd(korzen),Program.ZakresDo(korzen));
@@ -208,17 +217,17 @@ public static partial class Skaner {
                     baza.Wykonaj("CREATE TEMP TABLE rozmiary_do_hash(rozmiar INTEGER PRIMARY KEY)");
                     baza.Wykonaj("INSERT OR IGNORE INTO rozmiary_do_hash SELECT p.rozmiar FROM pliki p JOIN nowe_pliki n ON p.sciezka=n.sciezka WHERE p.sha256 IS NULL AND p.rozmiar>0 AND EXISTS(SELECT 1 FROM pliki q WHERE q.rozmiar=p.rozmiar AND q.id<>p.id AND "+porownanie+")");
                     using(var pamiec=new PamiecHashy()){
-                        postep(korzen+" • szybkie próbki kandydatów");
+                        postep(korzen+" • szukam podobnych plików");
                         long bajty=Interlocked.Read(ref BajtyHashowania);
                         UzupelnijHashe(baza,pamiec,korzen,odczyt,porownanie,false,token,postep,ref hashowane,ref bledyHasha);
                         pomiar.Zakoncz("probki",Interlocked.Read(ref BajtyHashowania)-bajty);
-                        postep(korzen+" • potwierdzanie nowych kandydatów SHA-256");
+                        postep(korzen+" • sprawdzam, czy pliki są identyczne");
                         bajty=Interlocked.Read(ref BajtyHashowania);
                         UzupelnijHashe(baza,pamiec,korzen,odczyt,porownanie,true,token,postep,ref hashowane,ref bledyHasha);
                         pomiar.Zakoncz("sha256",Interlocked.Read(ref BajtyHashowania)-bajty);
                     }
                 }
-                postep(korzen+" • podsumowanie folderów i duplikatów");
+                postep(korzen+" • liczę rozmiary folderów i kopie");
                 if(bledyHasha>0)foldery[korzen].Uwagi="Niepotwierdzone hashe: "+bledyHasha+". Szczegóły w zdarzeniach indeksu.";if(niedostepne>0)foldery[korzen].Uwagi=(foldery[korzen].Uwagi+" Niedostępne foldery: "+niedostepne+". Szczegóły w zdarzeniach indeksu.").Trim();
                 UpewnijTozsamosci(baza,token,odczyt);pomiar.Zakoncz("tozsamosci");
                 OdbudujFoldery(baza,foldery,korzen,(DateTime.UtcNow-Program.Epoka).TotalSeconds,token);pomiar.Zakoncz("foldery");
@@ -239,6 +248,9 @@ public static partial class Skaner {
                 // Indeks w pamięci nie ma dziennika na dysku ani pliku pomiarów; czasy faz zostają w komunikacie i zdarzeniu.
                 if(naDysku)ZwinDziennik(baza,korzen);pomiar.Zakoncz("porzadki");
                 if(naDysku&&Program.TrybTestowy)ZapiszPomiar(korzen,licznik,hashowane,pomiar);
+                if(prosto!=null)prosto(korzen+" • Gotowe. Sprawdzono plików: "+licznik.ToString("N0")+"."+
+                    (niedostepne>0?" Nie udało się otworzyć folderów: "+niedostepne+" (zostały poprzednie wyniki).":"")+
+                    (bledyHasha>0?" Nie udało się porównać plików: "+bledyHasha+" (mogły być otwarte lub zmienione).":""));
                 return korzen+" • gotowe: "+licznik.ToString("N0")+" plików, "+hashowane.ToString("N0")+" nowych hashów, "+pominiete+" pominięć, "+bledyHasha+" błędów hashów, "+niedostepne+" niedostępnych folderów • czasy: "+pomiar.Opis();
             }catch(Exception blad){if(token.IsCancellationRequested&&!(blad is OperationCanceledException))throw new OperationCanceledException("Skan anulowany.",blad,token);throw;}
             finally{if(!zatwierdzone)try{baza.UstawAnulowanie(CancellationToken.None);baza.Wykonaj("ROLLBACK");}catch{} }
@@ -351,10 +363,10 @@ public static partial class Skaner {
                     baza.Wykonaj("UPDATE pliki SET sha256=?,urzadzenie=?,tozsamosc=? WHERE id=?",skrot,tozsamosc[0],tozsamosc[1],ostatni);
                     if(obliczono)hashowane++;
                     potwierdzone++;
-                    postep(korzen+" • SHA-256: "+potwierdzone.ToString("N0")+" kandydatów");
+                    postep(korzen+" • porównane pliki: "+potwierdzone.ToString("N0"));
                 }else{
                     baza.Wykonaj("UPDATE pliki SET probka=? WHERE id=?",skrot,ostatni);
-                    if(++potwierdzone%100==0)postep(korzen+" • próbki: "+potwierdzone.ToString("N0"));
+                    if(++potwierdzone%100==0)postep(korzen+" • wstępnie sprawdzone pliki: "+potwierdzone.ToString("N0"));
                 }
             }
         }

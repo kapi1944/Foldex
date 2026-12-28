@@ -5,6 +5,12 @@ using System.Linq;
 using System.Threading;
 
 namespace Foldex {
+// Message jest zrozumiały dla użytkownika, Szczegoly trafia pod „Więcej szczegółów”.
+internal sealed class OdmowaSkanu : IOException {
+    internal readonly string Szczegoly;
+    internal OdmowaSkanu(string opis,string szczegoly,Exception przyczyna=null):base(opis,przyczyna){Szczegoly=szczegoly;}
+}
+
 // Filtr dotyczy wyników bieżącego profilu. Dane pominiętych folderów pozostają w głównym indeksie.
 internal sealed class ZakresSkanu {
     static volatile ZakresSkanu aktywny;
@@ -101,7 +107,8 @@ public static partial class Skaner {
         }
     }
 
-    public static string SkanujWspolnie(List<string> zakresy,bool hashe,CancellationToken token,Action<string> postep){
+    // Wynik to prosty opis dla użytkownika; dane techniczne trafiają do „szczegoly”.
+    public static string SkanujWspolnie(List<string> zakresy,bool hashe,CancellationToken token,Action<string> postep,List<string> szczegoly=null){
         var wybrane=ZakresSkanu.Uporzadkuj(zakresy);
         if(wybrane.Count==0)throw new IOException("Zaznacz dyski lub foldery.");
         var gotowe=new List<string>();
@@ -114,17 +121,22 @@ public static partial class Skaner {
                 bool ostatni=i==wybrane.Count-1;
                 postep((i+1)+" z "+wybrane.Count+" • "+adres);
                 try{
-                    komunikaty.Add(Skanuj(adres,hashe,token,postep,gotowe,ostatni));
+                    string opis=Skanuj(adres,hashe,token,postep,gotowe,ostatni,prosty=>komunikaty.Add(prosty));
+                    if(szczegoly!=null)szczegoly.Add(opis);
                     gotowe.Add(adres);
                     przelicz=!ostatni;
                 }catch(OperationCanceledException){throw;}
-                catch(Exception blad){komunikaty.Add(adres+" • "+blad.Message);}
+                catch(Exception blad){
+                    var odmowa=blad as OdmowaSkanu;
+                    komunikaty.Add(adres+" • "+(odmowa!=null?odmowa.Message:"Nie udało się przeskanować tej lokalizacji. Poprzednie wyniki zostały zachowane."));
+                    if(szczegoly!=null)szczegoly.Add(adres+" • "+(odmowa!=null?odmowa.Szczegoly:blad.Message));
+                }
             }
         }finally{
             // W razie przerwania zachowujemy zatwierdzone zakresy, z aktualnymi licznikami.
             if(przelicz)OdswiezWyniki(CancellationToken.None);
         }
-        if(gotowe.Count==0)throw new IOException(String.Join(Environment.NewLine,komunikaty));
+        if(gotowe.Count==0)throw new OdmowaSkanu(String.Join(Environment.NewLine,komunikaty),szczegoly==null?"":String.Join(Environment.NewLine,szczegoly));
         return String.Join(Environment.NewLine,komunikaty);
     }
 }

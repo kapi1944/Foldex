@@ -73,7 +73,7 @@ public sealed class ProfilSkanowania {
 
 public sealed partial class OknoGlowne {
     EdytorSkanu oknoSkanu;
-    string komunikatSkanu;
+    string komunikatSkanu,szczegolySkanu;
     bool uruchomionoProfil;
 
     void OknoSkanowania(){
@@ -90,9 +90,9 @@ public sealed partial class OknoGlowne {
         if(profil!=null)WykonajSkan(profil,true,true);
     }
 
-    void StanSkanu(string tekst){
-        komunikatSkanu=tekst;
-        if(oknoSkanu!=null)oknoSkanu.PokazStan(tekst);
+    void StanSkanu(string tekst,string szczegoly=null){
+        komunikatSkanu=tekst;szczegolySkanu=szczegoly;
+        if(oknoSkanu!=null)oknoSkanu.PokazStan(tekst,szczegoly);
         stan.Text=tekst.Split('\n')[0];
     }
 
@@ -117,23 +117,25 @@ public sealed partial class OknoGlowne {
         object etykieta=przycisk.Content;
         przycisk.Content="Postęp i anulowanie";
         string wynik;
+        var szczegoly=new List<string>();
         try{
             StanSkanu(skanuj?"Rozpoczynam skan…":"Aktualizuję widok zapisanych wyników…");
             var pokaz=Program.OgranicznikPostepu(tekst=>Okno.Dispatcher.BeginInvoke(new Action(()=>{
                 if(anulowanie==zrodlo&&!zrodlo.IsCancellationRequested&&!zamykanie)StanSkanu(tekst);
             })));
             wynik=await Task.Run(()=>{
-                if(skanuj)return Skaner.SkanujWspolnie(profil.Zakresy,profil.PelneHashe,zrodlo.Token,pokaz);
+                if(skanuj)return Skaner.SkanujWspolnie(profil.Zakresy,profil.PelneHashe,zrodlo.Token,pokaz,szczegoly);
                 Skaner.OdswiezWyniki(zrodlo.Token);
                 return "Zastosowano ustawienia. Widok korzysta z zapisanych wyników.";
             });
         }catch(OperationCanceledException){wynik="Anulowano. Zachowano poprzednie wyniki nieukończonego zakresu.";}
-        catch(Exception blad){wynik="Nie udało się dokończyć operacji. "+blad.Message;}
+        catch(OdmowaSkanu blad){wynik=blad.Message;}
+        catch(Exception blad){wynik="Nie udało się dokończyć operacji. Poprzednie wyniki zostały zachowane.";szczegoly.Add(blad.Message);}
         finally{
             zajety=false;anulowanie=null;zrodlo.Dispose();przycisk.Content=etykieta;
         }
         if(zamykanie)return;
-        ZaladujDyski();OdswiezListe();StanSkanu(ostrzezenie+wynik);
+        ZaladujDyski();OdswiezListe();StanSkanu(ostrzezenie+wynik,String.Join(Environment.NewLine,szczegoly));
     }
 
     // Formularz przechowuje własny wybór. Zmiana zaznaczenia nie wpływa na trwające odczyty indeksu.
@@ -147,6 +149,9 @@ public sealed partial class OknoGlowne {
         readonly CheckBox ukryj=new CheckBox {Content="Ukryj odłączone dyski"};
         readonly TextBlock postep=Program.Tekst("",13,"#EEE0CD");
         readonly ProgressBar pasek=new ProgressBar {Height=3,Foreground=Program.Kolor("#6BB0FC"),Background=Program.Kolor("#493A2C")};
+        // Pole tylko do odczytu, żeby szczegóły dało się zaznaczyć i skopiować.
+        readonly TextBox szczegoly=new TextBox {IsReadOnly=true,TextWrapping=TextWrapping.Wrap,MaxHeight=110,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,FontSize=12};
+        readonly Expander wiecej=new Expander {Header="Więcej szczegółów",Visibility=Visibility.Collapsed,Foreground=Program.Kolor("#CCBCA9")};
         readonly Button usun,zapisz,zastosuj,skanuj,anuluj;
         readonly ListaSciezek zakresy,wyjatki;
         readonly ProfilSkanowania poczatkowy;
@@ -167,6 +172,7 @@ public sealed partial class OknoGlowne {
             DockPanel.SetDock(stopka,Dock.Bottom);uklad.Children.Add(stopka);
             stopka.Children.Add(pasek);
             stopka.Children.Add(new ScrollViewer {MaxHeight=82,MinHeight=30,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=postep});
+            wiecej.Content=szczegoly;stopka.Children.Add(wiecej);
             var akcje=new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right};
             stopka.Children.Add(akcje);
             zastosuj=DodajPrzycisk(akcje,"Zastosuj bez skanu",()=>Zastosuj(false));
@@ -211,7 +217,7 @@ public sealed partial class OknoGlowne {
             var aktywny=glowne.zajety?ProfilSkanowania.Startowy(Ustawienia):null;
             OdswiezProfile(aktywny);
             Wczytaj(aktywny??Ustawienia.OstatniSkan??poczatkowy);
-            PokazStan(glowne.komunikatSkanu??"Wybierz lokalizacje do skanowania lub zastosuj profil do zapisanych wyników.");
+            PokazStan(glowne.komunikatSkanu??"Wybierz lokalizacje do skanowania lub zastosuj profil do zapisanych wyników.",glowne.szczegolySkanu);
             PreviewKeyDown+=(s,e)=>{if(ObsluzKlawisz(e.Key,Keyboard.Modifiers))e.Handled=true;};
         }
 
@@ -319,8 +325,11 @@ public sealed partial class OknoGlowne {
             PokazStan(profil==null?"Odświeżanie ręczne.":"Po uruchomieniu w tle odświeży się profil „"+profil.Nazwa+"”.");
         }
 
-        internal void PokazStan(string tekst){
+        internal void PokazStan(string tekst){PokazStan(tekst,null);}
+        internal void PokazStan(string tekst,string opisTechniczny){
             postep.Text=tekst;
+            szczegoly.Text=opisTechniczny??"";wiecej.IsExpanded=false;
+            wiecej.Visibility=String.IsNullOrEmpty(opisTechniczny)?Visibility.Collapsed:Visibility.Visible;
             bool trwa=glowne.zajety;
             formularz.IsEnabled=skanuj.IsEnabled=zastosuj.IsEnabled=!trwa;
             pasek.IsIndeterminate=trwa;

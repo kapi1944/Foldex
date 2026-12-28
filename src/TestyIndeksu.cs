@@ -47,8 +47,10 @@ static class TestyIndeksu {
         Kafelki.Ustawienia=new Wyglad();
         string alias=UtworzAlias(zrodlo);
         try{
-            string komunikat=Skaner.SkanujWspolnie(new List<string>{zrodlo,alias},true,CancellationToken.None,s=>{});
-            Wymagaj(komunikat.Contains(alias+" • Nie można rozpoznać nośnika."),"Odmowa skanu litery bez identyfikatora woluminu");
+            var szczegoly=new List<string>();
+            string komunikat=Skaner.SkanujWspolnie(new List<string>{zrodlo,alias},true,CancellationToken.None,s=>{},szczegoly);
+            Wymagaj(komunikat.Contains(alias+" • Foldex nie rozpoznał tego dysku.")&&komunikat.Contains(zrodlo+" • Gotowe."),"Prosty opis odmowy i udanego skanu");
+            Wymagaj(szczegoly.Exists(s=>s.StartsWith(alias+" • Nie można rozpoznać nośnika:",StringComparison.Ordinal)),"Odmowa skanu litery bez identyfikatora woluminu");
             SprawdzWidok(2,1,2);
             // F5 dopisuje pliki aliasu do indeksu bez skrótów; nie mogą stać się kopiami.
             OperacjePlikowe.OdswiezFolder(alias);

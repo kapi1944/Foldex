@@ -7,6 +7,7 @@ Wersja kompilacji to **1.3.1.0**. Poniżej oddzielono zmiany robocze od dotychcz
 - Lokalny indeks i pamięć skrótów pozwalają wrócić do duplikatów po ponownym uruchomieniu programu. Odświeżanie jest domyślnie ręczne.
 - Profile łączą dyski i foldery z wykluczeniami. Porównanie może uwzględniać wcześniejsze wyniki lub tylko zaznaczone lokalizacje.
 - Odłączone nośniki pozostają widoczne z datą skanu. Można je ukryć.
+- Komunikaty skanu są napisane prostym językiem. Dane techniczne są pod „Więcej szczegółów”.
 - Nowe nazwy programu i launchera to `Foldex.exe` i `Foldex-Launcher.exe`. Aktualizacja zachowuje dane i ustawienia oraz obsługuje dziennik poprzedniego wydania.
 
 ## 2026-12-17 — bez plików roboczych

@@ -77,7 +77,15 @@ public sealed partial class OknoGlowne {
             TestyOperacji.Wymagaj(!skanuj.IsEnabled&&anuluj.IsEnabled&&anuluj.IsTabStop&&anuluj.IsVisible,"Podczas skanu widoczne anulowanie dostępne z klawiatury");
             anuluj.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             TestyOperacji.Wymagaj(anulowanie.IsCancellationRequested&&!anuluj.IsEnabled,"Anulowanie przekazuje żądanie tylko raz");
-            anulowanie.Dispose();anulowanie=null;zajety=false;oknoSkanu.Close();
+            anulowanie.Dispose();anulowanie=null;zajety=false;
+            StanSkanu(@"W:\ • To dysk sieciowy (udostępniony folder).",@"W:\ • Nie można rozpoznać nośnika.");
+            var wiecej=Potomkowie(oknoSkanu).OfType<Expander>().Single();
+            TestyOperacji.Wymagaj(wiecej.Visibility==Visibility.Visible&&!wiecej.IsExpanded,"Szczegóły skanu zwinięte i dostępne");
+            wiecej.IsExpanded=true;
+            Renderuj(oknoSkanu,Path.Combine(katalog,"63-profile-szczegoly.png"));
+            StanSkanu("Zapisano.");
+            TestyOperacji.Wymagaj(wiecej.Visibility==Visibility.Collapsed,"Bez szczegółów rozwijanie ukryte");
+            oknoSkanu.Close();
 
             // Skróty testujemy wyłącznie na katalogu tej próby, bez wybierania rzeczywistych dysków.
             string adres=Directory.CreateDirectory(Path.Combine(katalog,"proba-skrotow")).FullName;

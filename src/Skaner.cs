@@ -114,6 +114,14 @@ public static partial class Skaner {
         return Systemowe.Contains(nazwa)||KatalogiProgramow.Contains(sciezka,StringComparer.OrdinalIgnoreCase);
     }
     internal static bool CzySystemowy(string sciezka){return KatalogiProgramow.Any(p=>WZakresie(sciezka,p))||sciezka.Split('\\').Any(nazwa=>Systemowe.Contains(nazwa));}
+    // Filtr skanu liczy nazwy systemowe od wybranego folderu: nazwa nad nim (np. AppData w ścieżce profilu) nie wyłącza jego plików.
+    // Plik spoza tego zakresu został już oceniony przy skanie jego własnego folderu, więc tu nie jest pomijany.
+    // Oznaczenie systemowe folderów nadal dziedziczy się z przodków (CzySystemowy).
+    internal static bool CzySystemowyWZakresie(string sciezka,string korzen){
+        if(KatalogiProgramow.Any(p=>WZakresie(sciezka,p)))return true;
+        if(!WZakresie(sciezka,korzen))return false;
+        return sciezka.Substring(korzen.TrimEnd('\\').Length).Split('\\').Any(nazwa=>Systemowe.Contains(nazwa));
+    }
     internal static string[] Tozsamosc(string sciezka){using(var uchwyt=CreateFile(sciezka,0,7,IntPtr.Zero,3,0x02200000,IntPtr.Zero)){IdPliku dane;if(uchwyt.IsInvalid||!GetFileInformationByHandleEx(uchwyt,18,out dane,24))return new[]{"0","0"};BigInteger ident=((BigInteger)dane.Gorna<<64)+dane.Dolna;return new[]{dane.Wolumin.ToString(CultureInfo.InvariantCulture),ident.ToString(CultureInfo.InvariantCulture)};}}
     // SHA256Cng: systemowa implementacja Windows (CNG), przyspieszana sprzętowo; wynik identyczny z SHA256Managed.
     internal static string ObliczSkrot(string sciezka,CancellationToken token){LiczbaHashowan++;if(!Regex.IsMatch(sciezka,@"^[a-zA-Z]:\\"))throw new IOException("Wymagana jest lokalna ścieżka pliku.");using(var skrot=new SHA256Cng())using(var plik=new FileStream(sciezka,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete,1024*1024,FileOptions.SequentialScan)){NiskiPriorytetOdczytu(plik);byte[] bufor=new byte[1024*1024];int odczyt;while((odczyt=plik.Read(bufor,0,bufor.Length))>0){token.ThrowIfCancellationRequested();skrot.TransformBlock(bufor,0,odczyt,null,0);Interlocked.Add(ref BajtyHashowania,odczyt);}skrot.TransformFinalBlock(new byte[0],0,0);return BitConverter.ToString(skrot.Hash).Replace("-","").ToLowerInvariant();}}
@@ -339,7 +347,7 @@ public static partial class Skaner {
                 try{
                     Nosniki.SprawdzDostep(sciezka);
                     if(wiersz[4]==null){
-                        if(CzySystemowy(sciezka)||WZakresie(sciezka,Program.Katalog))continue;
+                        if(CzySystemowyWZakresie(sciezka,korzen)||WZakresie(sciezka,Program.Katalog))continue;
                     }
                     var przed=WPlikach(()=>{var f=new FileInfo(sciezka);f.Refresh();return f;});
                     long rozmiar=przed.Length;

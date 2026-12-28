@@ -1,6 +1,9 @@
 # Buduje Foldex.exe na Windows (.NET Framework 4.8, csc z systemu).
 # Push do main: plik do pobrania w zakładce Actions (artefakt, 30 dni).
 # Nowa wersja w src\AssemblyInfo.cs (brak wydania v<wersja>): wydanie na GitHubie z archiwum ZIP i tagiem.
+# Testy (src\testuj.ps1, src\smoke-test.ps1, launcher\testuj-launcher.ps1) biegną po kompilacji i przed
+# publikacją. Nieudany krok przerywa job, więc nie powstaje ani plik do pobrania, ani wydanie.
+# Przy nieudanej próbie katalogi build\testy i build\testy-launchera trafiają do artefaktu.
 name: Wydanie
 
 on:
@@ -15,6 +18,7 @@ permissions:
 jobs:
   buduj:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -32,6 +36,39 @@ jobs:
           "NAZWA=$nazwa" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "WERSJA=$wersja" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Get-FileHash "build\$nazwa.zip" -Algorithm SHA256 | Format-List
+
+      # Testy na tym samym EXE, który trafi do paczki (build\wydanie, potwierdzone kompilacja.json).
+      # -ZachowajArtefakty: nieudana próba zostaje w build\testy do wysłania jako artefakt.
+      - name: Testy Release - logika, WPF, indeks, zrzuty
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\src\testuj.ps1 -KatalogDocelowy build\wydanie -ZachowajArtefakty
+
+      # Świeży build we własnym katalogu, otwarcie okna, ponowne uruchomienie bez skanu, ochrona bazy.
+      - name: Smoke test
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\src\smoke-test.ps1 -ZachowajArtefakty
+
+      # Osobny EXE launchera (build\testy-launchera); scenariusze A-C i GUI okna błędu.
+      - name: Testy launchera
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\launcher\testuj-launcher.ps1 -ZachowajArtefakty
+
+      - name: Nieudana próba testów (artefakt)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proba-testow-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/testy/
+            build/testy-launchera/
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Plik do pobrania (Actions)
         uses: actions/upload-artifact@v4

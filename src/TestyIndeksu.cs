@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 
@@ -21,6 +22,43 @@ static class TestyIndeksu {
         try{Nosniki.SprawdzElement(element);}
         catch(IOException){return;}
         throw new InvalidOperationException("TEST INDEKSU: "+opis);
+    }
+
+    // Udział sieciowy i alias z subst nie mają identyfikatora woluminu. Alias pokazuje ten sam folder bez tworzenia udziału.
+    static string UtworzAlias(string folder){
+        for(char litera='Z';litera>'C';litera--){
+            if(Array.Exists(DriveInfo.GetDrives(),d=>d.Name[0]==litera))continue;
+            if(Subst(litera+": \""+folder+"\"")==0)return litera+":\\";
+        }
+        throw new InvalidOperationException("TEST INDEKSU: brak wolnej litery na alias");
+    }
+    static int Subst(string argumenty){
+        var start=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"subst.exe"),argumenty){UseShellExecute=false,CreateNoWindow=true};
+        using(var proces=Process.Start(start)){proces.WaitForExit();return proces.ExitCode;}
+    }
+
+    static void SprawdzAlias(string proba){
+        string zrodlo=Path.Combine(proba,"udostepniony");
+        Directory.CreateDirectory(zrodlo);
+        File.WriteAllBytes(Path.Combine(zrodlo,"a.bin"),new byte[41]);
+        File.WriteAllBytes(Path.Combine(zrodlo,"b.bin"),new byte[41]);
+        Program.Indeks=Program.PlikIndeksu=Path.Combine(Program.Katalog,"dane","alias.sqlite");
+        Baza.UtworzPustyIndeks(Program.Indeks);
+        Kafelki.Ustawienia=new Wyglad();
+        string alias=UtworzAlias(zrodlo);
+        try{
+            string komunikat=Skaner.SkanujWspolnie(new List<string>{zrodlo,alias},true,CancellationToken.None,s=>{});
+            Wymagaj(komunikat.Contains(alias+" • Nie można rozpoznać nośnika."),"Odmowa skanu litery bez identyfikatora woluminu");
+            SprawdzWidok(2,1,2);
+            // F5 dopisuje pliki aliasu do indeksu bez skrótów; nie mogą stać się kopiami.
+            OperacjePlikowe.OdswiezFolder(alias);
+            Skaner.SkanujWspolnie(new List<string>{zrodlo},true,CancellationToken.None,s=>{});
+            SprawdzWidok(4,1,4);
+            using(var baza=new Baza(Program.Indeks,false)){
+                Wymagaj(Convert.ToInt32(baza.Wartosc("SELECT lokalizacje FROM grupy_duplikatow"))==2,"Alias nie tworzy fałszywych kopii");
+                Wymagaj(Convert.ToInt32(baza.Wartosc("SELECT potencjal FROM grupy_duplikatow"))==41,"Alias nie zawyża miejsca do odzyskania");
+            }
+        }finally{Subst(alias.Substring(0,2)+" /D");}
     }
 
     public static void Uruchom(string katalog,List<string> wyniki){
@@ -144,6 +182,8 @@ static class TestyIndeksu {
             using(var baza=new Baza(Program.Indeks,false))
                 Wymagaj(Convert.ToInt32(baza.Wartosc("SELECT count(*) FROM pliki WHERE rozmiar=333"))==1,"Wyjątek chroni nadal ten sam podfolder");
             wyniki.Add("Powiązanie pamięci skrótów z nośnikiem i niepotwierdzone kopie bez odczytu poza wyborem: OK");
+            SprawdzAlias(proba);
+            wyniki.Add("Litera bez identyfikatora woluminu (udział, alias) bez fałszywych duplikatów: OK");
         }finally{
             Kafelki.Ustawienia=wyglad;
             Program.Katalog=instalacja;Program.Indeks=indeks;Program.PlikIndeksu=plikIndeksu;Program.BezPlikowRoboczych=pamiec;

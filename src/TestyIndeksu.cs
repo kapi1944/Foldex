@@ -63,6 +63,20 @@ static class TestyIndeksu {
         }finally{Subst(alias.Substring(0,2)+" /D");}
     }
 
+    // Zakres w ścieżce z nazwą systemową (profil w AppData) jest skanowany, a taka nazwa podfolderu wewnątrz zakresu nadal jest pomijana.
+    static void SprawdzZakresPodAppData(string proba){
+        string zakres=Path.Combine(proba,"AppData","zakres");
+        Directory.CreateDirectory(Path.Combine(zakres,"AppData"));
+        File.WriteAllBytes(Path.Combine(zakres,"a.bin"),new byte[27]);
+        File.WriteAllBytes(Path.Combine(zakres,"b.bin"),new byte[27]);
+        File.WriteAllBytes(Path.Combine(zakres,"AppData","c.bin"),new byte[27]);
+        Program.Indeks=Program.PlikIndeksu=Path.Combine(Program.Katalog,"dane","zakres-appdata.sqlite");
+        Baza.UtworzPustyIndeks(Program.Indeks);
+        Kafelki.Ustawienia=new Wyglad();
+        Skaner.SkanujWspolnie(new List<string>{zakres},true,CancellationToken.None,s=>{});
+        SprawdzWidok(2,1,2);
+    }
+
     public static void Uruchom(string katalog,List<string> wyniki){
         string instalacja=Program.Katalog,indeks=Program.Indeks,plikIndeksu=Program.PlikIndeksu;
         bool pamiec=Program.BezPlikowRoboczych;
@@ -185,6 +199,8 @@ static class TestyIndeksu {
                 Wymagaj(Convert.ToInt32(baza.Wartosc("SELECT count(*) FROM pliki WHERE rozmiar=333"))==1,"Wyjątek chroni nadal ten sam podfolder");
             wyniki.Add("Powiązanie pamięci skrótów z nośnikiem i niepotwierdzone kopie bez odczytu poza wyborem: OK");
             SprawdzAlias(proba);
+            SprawdzZakresPodAppData(proba);
+            wyniki.Add("Zakres w ścieżce z AppData skanowany, podfolder AppData w zakresie pominięty: OK");
             wyniki.Add("Litera bez identyfikatora woluminu (udział, alias) bez fałszywych duplikatów: OK");
         }finally{
             Kafelki.Ustawienia=wyglad;

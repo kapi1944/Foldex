@@ -15,7 +15,10 @@ using System.Windows.Media.Imaging;
 namespace LauncherFoldex {
 public static class TestyLaunchera {
     static void Wymagaj(bool warunek,string opis){if(!warunek)throw new InvalidOperationException("TEST LAUNCHERA: "+opis);}
-    static Dictionary<string,string> PlikiRelease(string katalog){return Directory.GetFiles(katalog,"*",SearchOption.AllDirectories).ToDictionary(p=>p.Substring(katalog.Length),WydanieLokalne.SkrotPliku);}
+    // Pliki -shm i -wal to część żywej bazy SQLite otwartej przez uruchomioną aplikację: zmieniają się
+    // i bywają zablokowane podczas działania, więc nie należą do migawki wydania.
+    static bool PlikSqlitePomocniczy(string p){return p.EndsWith("-shm",StringComparison.OrdinalIgnoreCase)||p.EndsWith("-wal",StringComparison.OrdinalIgnoreCase);}
+    static Dictionary<string,string> PlikiRelease(string katalog){return Directory.GetFiles(katalog,"*",SearchOption.AllDirectories).Where(p=>!PlikSqlitePomocniczy(p)).ToDictionary(p=>p.Substring(katalog.Length),WydanieLokalne.SkrotPliku);}
     static bool Jednakowe(Dictionary<string,string> przed,Dictionary<string,string> po){return przed.Count==po.Count&&przed.All(p=>po.ContainsKey(p.Key)&&po[p.Key]==p.Value);}
     static void SprawdzOchroneProcesu(WydanieLokalne wydanie,string plik){
         using(var proces=Process.Start(new ProcessStartInfo(plik){WorkingDirectory=wydanie.KatalogRelease,UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden})){

@@ -75,6 +75,6 @@ git diff --check
 
 Pierwszy skrypt wykonuje Debug build/testy i Release build/testy, w tym WPF, indeks i zrzuty. Drugi sprawdza launcher na kopii źródeł i sztucznych danych. Smoke test buduje świeżą instalację i sprawdza jej uruchomienie. Zaliczone próby są od razu usuwane, nieudane zostają w `build` (3 najnowsze); `-ZachowajArtefakty` zostawia wszystko, a `.\wyczysc-testy.ps1` po potwierdzeniu usuwa zaległe katalogi prób. Zakres oraz rzeczy wymagające oceny ręcznej opisuje [TESTY.md](TESTY.md).
 
-Opublikowane wersje znajdują się na stronie [Releases](https://github.com/kapi1944/Mapa_Dysk-w/releases). Po wysłaniu zmian do main proces „Wydanie” przygotowuje paczkę z `Foldex.exe` w zakładce Actions.
+Opublikowane wersje znajdują się na stronie [Releases](https://github.com/kapi1944/Foldex/releases). Po wysłaniu zmian do main proces „Wydanie” przygotowuje paczkę z `Foldex.exe` w zakładce Actions.
 
 Aktualna wersja Assembly i FileVersion: **1.3.1.0** (`src\AssemblyInfo.cs`). Zasady bezpiecznych zmian: [DEVELOPMENT.md](DEVELOPMENT.md).

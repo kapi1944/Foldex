@@ -1,14 +1,20 @@
 # Historia zmian
 
-Wersja kompilacji to **1.3.1.0**. Poniżej oddzielono zmiany robocze od dotychczasowych wydań.
+Wersja kompilacji to **1.4.0.0**. Poniżej oddzielono zmiany robocze od dotychczasowych wydań.
 
-## Foldex — zmiany przed wydaniem
+## 2026-12-31 — wersja 1.4.0: Foldex
 
 - Lokalny indeks i pamięć skrótów pozwalają wrócić do duplikatów po ponownym uruchomieniu programu. Odświeżanie jest domyślnie ręczne.
 - Profile łączą dyski i foldery z wykluczeniami. Porównanie może uwzględniać wcześniejsze wyniki lub tylko zaznaczone lokalizacje.
 - Odłączone nośniki pozostają widoczne z datą skanu. Można je ukryć.
 - Komunikaty skanu są napisane prostym językiem. Dane techniczne są pod „Więcej szczegółów”.
 - Nowe nazwy programu i launchera to `Foldex.exe` i `Foldex-Launcher.exe`. Aktualizacja zachowuje dane i ustawienia oraz obsługuje dziennik poprzedniego wydania.
+- Indeks i pamięć skrótów są zapisywane w folderze `dane`, jak w wersji 1.3.1. Tryb „bez plików roboczych” z 17 grudnia nie trafił do żadnego wydania.
+- Skan ma jedno okno, a „Anuluj skan” przerywa także odczyt zablokowany w Windows. Odświeżanie listy i odczyty w tle można anulować.
+- Szybsze sortowanie po typie, formacie, wymiarach i czasie oraz zapytania o zawartość folderu.
+- Spójne działanie skanu i F5 dla długich ścieżek i typów plików. Nazwy systemowe są liczone od wybranego folderu.
+- Paleta „Plaster miodu”, mniejsze zaokrąglenia i nowa ikona. Przeciąganie z aplikacji zawsze kopiuje.
+- Wydanie powstaje dopiero po przejściu testów w GitHub Actions.
 
 ## 2026-12-17 — bez plików roboczych
 

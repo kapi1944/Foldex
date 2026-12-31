@@ -50,6 +50,7 @@ Skaner mierzy czas każdej fazy i liczbę bajtów odczytanych przy obliczaniu sk
 | `PodgladyMultimediow.cs` | Podglądy w trybie duplikatów: kolumna `MiniaturaPozycji`, suwak skali, cache RAM, miniatury Shell/WIC i przebieg audio przez Media Foundation (`FalaAudio`). Korzysta z MetadaneWindows, Kafelki (skala w `wyglad.json`) i Baza (reprezentant grupy). |
 | `Wyszukiwanie.cs` | Wyszukiwanie zaawansowane: `KryteriaWyszukiwania`/`WarunekWyszukiwania` (zapisywane w `wyglad.json`), silnik `Wyszukiwarka` (enumeracja systemu plików w jawnym zakresie, predykat z warunków, sortowanie, CSV), `ZrodloIndeksu` (duplikaty i rozmiary folderów z Baza, tylko odczyt) oraz okno `OknoWyszukiwania`. Otwierane z `OknoGlowne` (Widoki/Nawigacja). |
 | `Wyglad.cs` | Okno personalizacji `OknoWygladu` z podglądem; edytuje profile Kafelki i zapisuje wygląd. |
+| `RaportDuplikatow.cs` | Eksport grup duplikatów do CSV z zaleceniem dla każdej kopii; czyta Baza (z filtrem listy), Nosniki i metadane plików. Bez zapisu w indeksie. |
 | `Interfejs.xaml` | Zasoby, style i kontrolki głównego interfejsu, osadzane przez builder w EXE. |
 
 `Program.cs`, Nawigacja, Widoki, Szczegoly i PanelInformacji współdzielą klasę partial `OknoGlowne`. Nie są odrębnymi procesami ani izolowanymi modułami. Przy zmianach kontroluj powiązane zdarzenia i stan zaznaczenia; nie wprowadzaj nowej globalnej warstwy tylko dla rozdzielenia plików.

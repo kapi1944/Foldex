@@ -2,6 +2,10 @@
 
 Wersja kompilacji to **1.4.0.0**. Poniżej oddzielono zmiany robocze od dotychczasowych wydań.
 
+## Zmiany przed wydaniem
+
+- Widoki duplikatów mają przycisk **Raport CSV…**: wszystkie grupy zgodne z filtrem, ze wskazaniem kopii do zostawienia i powodem. Raport niczego nie usuwa.
+
 ## 2026-12-31 — wersja 1.4.0: Foldex
 
 - Lokalny indeks i pamięć skrótów pozwalają wrócić do duplikatów po ponownym uruchomieniu programu. Odświeżanie jest domyślnie ręczne.

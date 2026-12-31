@@ -19,6 +19,7 @@ Foldex domyślnie porównuje pliki ze wszystkimi zapisanymi wynikami z uwzględn
 - **Explorer:** system plików określa aktualną bezpośrednią zawartość folderu, również pliki spoza indeksu. Filtry i stronicowanie sterują prezentacją. F5 odczytuje tylko bieżący folder, bez rekursywnego skanu i hashowania.
 - **Analysis:** SQLite przechowuje wyniki jawnego skanowania: rozmiary rekursywne, oznaczenia analityczne, hashe i duplikaty. Historyczny indeks może być nieaktualny; nie rozstrzyga o istnieniu plików w zwykłym folderze.
 - **Wyszukiwanie zaawansowane** (przycisk „Wyszukaj…”, Ctrl+Shift+F): przegląda bieżący stan wybranych dysków/folderów, filtruje po nazwie, ścieżce, rozszerzeniu, rodzaju, rozmiarze, datach, atrybutach i duplikatach (warunki I/LUB), sortuje kliknięciem nagłówka i eksportuje CSV. Tylko odczyt.
+- **Raport duplikatów** (przycisk „Raport CSV…” w widokach duplikatów): dla każdej grupy wskazuje `ZOSTAW`, `NADMIAROWA`, `TEN SAM PLIK` lub `SPRAWDŹ`. Zostaje kopia z folderu systemowego lub programu, a w pozostałych przypadkach spoza Pobranych i tymczasowych, bez dopisku kopii, najstarsza, o najkrótszej ścieżce. Pliki zmienione, brakujące lub z odłączonych nośników są do sprawdzenia. To sugestia, nie usuwanie.
 - **Panel informacji:** niezależny od Ikon/Szczegółów. Metadane zaznaczonego elementu są pobierane asynchronicznie, z anulowaniem i cache. Panel nie uruchamia pełnych skanów ani hashowania.
 
 Szczegóły modułów i zależności: [ARCHITECTURE.md](ARCHITECTURE.md).

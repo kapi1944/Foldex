@@ -153,7 +153,7 @@ public sealed partial class OknoGlowne {
         systemowe.Click+=(s,e)=>{strona=0;OdswiezListe();};poprzednia.Click+=(s,e)=>{if(strona>0){strona--;OdswiezListe();}};nastepna.Click+=(s,e)=>{strona++;OdswiezListe();};
         lista.MouseDoubleClick+=(s,e)=>{var w=lista.SelectedItem as Wiersz;if(w==null)return;if(w.Rodzaj=="folder")OtworzFolder(w.Sciezka);else if(w.Rodzaj=="duplikat")Porownaj(w);else OtworzElement(w);};
 
-        Kontrolka<Button>("PorownajWybrane").Click+=(s,e)=>PorownajWybrany();Kontrolka<Button>("Kosz").Click+=(s,e)=>Program.Kosz();Kontrolka<Button>("Odswiez").Click+=(s,e)=>OknoSkanowania();
+        Kontrolka<Button>("PorownajWybrane").Click+=(s,e)=>PorownajWybrany();Kontrolka<Button>("RaportDuplikatowCsv").Click+=(s,e)=>EksportujDuplikaty();Kontrolka<Button>("Kosz").Click+=(s,e)=>Program.Kosz();Kontrolka<Button>("Odswiez").Click+=(s,e)=>OknoSkanowania();
         Okno.SourceInitialized+=(s,e)=>{int wartosc=1;try{DwmSetWindowAttribute(new WindowInteropHelper(Okno).Handle,20,ref wartosc,4);}catch{}};
         Okno.Closing+=(s,e)=>{if(zajety){if(MessageBox.Show("Przerwać skan i zamknąć aplikację? Nieukończony zakres zostanie wycofany w indeksie.","Trwa skan",MessageBoxButton.YesNo)!=MessageBoxResult.Yes){e.Cancel=true;return;}zamykanie=true;if(anulowanie!=null)anulowanie.Cancel();}};
         PrzygotujKafelki();PrzygotujPrzeciaganie();ZaladujDyski();PrzygotujNawigacje();PrzygotujMiejsceAplikacji();gotowe=true;sekcje.SelectedIndex=0;
@@ -172,6 +172,7 @@ public sealed partial class OknoGlowne {
     bool WidokDuplikatow(){return tryb=="Potwierdzone duplikaty"||tryb=="Potencjalnie odzyskiwane miejsce";}
     void Kolumny(){
         WczytajUklad();
+        Kontrolka<Button>("RaportDuplikatowCsv").Visibility=WidokDuplikatow()?Visibility.Visible:Visibility.Collapsed;
         bool bylyDuplikaty=kolumnaPodgladuDuplikatow!=null&&lista.Columns.Contains(kolumnaPodgladuDuplikatow);
         if(lista.Columns.Count>0&&bylyDuplikaty==WidokDuplikatow()){
             if(!bylyDuplikaty)StrzalkiSortowania();

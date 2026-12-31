@@ -63,6 +63,30 @@ static class TestyIndeksu {
         }finally{Subst(alias.Substring(0,2)+" /D");}
     }
 
+    static void SprawdzRaport(string proba){
+        string zakres=Path.Combine(proba,"raport"),glowny=Path.Combine(zakres,"zdjecia"),pobrane=Path.Combine(zakres,"Pobrane");
+        Directory.CreateDirectory(glowny);Directory.CreateDirectory(pobrane);
+        string oryginal=Path.Combine(glowny,"foto.bin"),kopia=Path.Combine(glowny,"foto - kopia.bin"),sciagniete=Path.Combine(pobrane,"a.bin");
+        foreach(string plik in new[]{oryginal,kopia,sciagniete}){
+            File.WriteAllBytes(plik,new byte[57]);
+            File.SetLastWriteTimeUtc(plik,new DateTime(2025,1,plik==oryginal?3:1,0,0,0,DateTimeKind.Utc));
+        }
+        Program.Indeks=Program.PlikIndeksu=Path.Combine(Program.Katalog,"dane","raport.sqlite");
+        Baza.UtworzPustyIndeks(Program.Indeks);
+        Kafelki.Ustawienia=new Wyglad();
+        Skaner.SkanujWspolnie(new List<string>{zakres},true,CancellationToken.None,s=>{});
+        Func<string,string> raport=filtr=>{
+            using(var baza=new Baza(Program.Indeks,false))using(var cel=new StringWriter()){RaportDuplikatow.Zapisz(baza,filtr,cel);return cel.ToString();}
+        };
+        Func<string,string,string,bool> ma=(tekst,sciezka,zalecenie)=>Array.Exists(tekst.Split('\n'),w=>w.Contains("\""+sciezka+"\"")&&w.StartsWith("1;"+zalecenie+";",StringComparison.Ordinal));
+        string wynik=raport("");
+        Wymagaj(ma(wynik,oryginal,"ZOSTAW")&&ma(wynik,kopia,"NADMIAROWA")&&ma(wynik,sciagniete,"NADMIAROWA"),"Zostaje plik poza Pobranymi i bez dopisku kopii, nawet gdy jest młodszy");
+        Wymagaj(raport("foto")==wynik&&!raport("brak-takiej-nazwy").Contains(oryginal),"Raport stosuje filtr listy");
+        File.Delete(oryginal);
+        wynik=raport("");
+        Wymagaj(ma(wynik,oryginal,"SPRAWDŹ")&&ma(wynik,kopia,"ZOSTAW")&&ma(wynik,sciagniete,"NADMIAROWA"),"Brakujący plik nie jest wskazany do zostawienia");
+    }
+
     // Zakres w ścieżce z nazwą systemową (profil w AppData) jest skanowany, a taka nazwa podfolderu wewnątrz zakresu nadal jest pomijana.
     static void SprawdzZakresPodAppData(string proba){
         string zakres=Path.Combine(proba,"AppData","zakres");
@@ -202,6 +226,8 @@ static class TestyIndeksu {
             SprawdzZakresPodAppData(proba);
             wyniki.Add("Zakres w ścieżce z AppData skanowany, podfolder AppData w zakresie pominięty: OK");
             wyniki.Add("Litera bez identyfikatora woluminu (udział, alias) bez fałszywych duplikatów: OK");
+            SprawdzRaport(proba);
+            wyniki.Add("Raport duplikatów: kopia do zostawienia, filtr i brakujący plik: OK");
         }finally{
             Kafelki.Ustawienia=wyglad;
             Program.Katalog=instalacja;Program.Indeks=indeks;Program.PlikIndeksu=plikIndeksu;Program.BezPlikowRoboczych=pamiec;

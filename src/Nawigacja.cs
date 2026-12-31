@@ -38,7 +38,7 @@ public sealed partial class OknoGlowne {
     void WykonajSkrot(string akcja){if(akcja=="adres"||akcja=="filtr"){EdytujPasek(akcja=="adres");return;}if(akcja=="wyszukaj"){OtworzWyszukiwanie();return;}if(akcja=="wstecz")Historia(-1);else if(akcja=="dalej")Historia(1);else if(akcja=="rodzic")Nadrzedny();else if(akcja=="nowy")UtworzFolder();else if(akcja=="nazwa")EdytujNazwe(lista.SelectedItem as Wiersz);else if(akcja=="odswiez")OdswiezBiezacy();else if(akcja=="otworz"&&lista.SelectedItem is Wiersz)OtworzElement((Wiersz)lista.SelectedItem);}
     string aktywnyFiltr="";
     static bool CzyMaska(string tekst){return tekst!=null&&tekst.Length>2&&tekst.StartsWith("*.",StringComparison.Ordinal);}
-    static string WzorzecFiltra(string tekst){
+    internal static string WzorzecFiltra(string tekst){
         if(!CzyMaska(tekst))return Program.Zawiera(tekst);
         string wzorzec=Program.Zawiera(tekst.Substring(1));
         return wzorzec.Substring(0,wzorzec.Length-1);

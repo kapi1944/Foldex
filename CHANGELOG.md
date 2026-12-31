@@ -1,8 +1,8 @@
 # Historia zmian
 
-Wersja kompilacji to **1.4.0.0**. Poniżej oddzielono zmiany robocze od dotychczasowych wydań.
+Wersja kompilacji to **1.5.0.0**. Poniżej oddzielono zmiany robocze od dotychczasowych wydań.
 
-## Zmiany przed wydaniem
+## 2026-12-31 — wersja 1.5.0: raport duplikatów
 
 - Widoki duplikatów mają przycisk **Raport CSV…**: wszystkie grupy zgodne z filtrem, ze wskazaniem kopii do zostawienia i powodem. Raport niczego nie usuwa.
 

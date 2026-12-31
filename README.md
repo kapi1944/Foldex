@@ -78,4 +78,4 @@ Pierwszy skrypt wykonuje Debug build/testy i Release build/testy, w tym WPF, ind
 
 Opublikowane wersje znajdują się na stronie [Releases](https://github.com/kapi1944/Foldex/releases). Po wysłaniu zmian do main proces „Wydanie” przygotowuje paczkę z `Foldex.exe` w zakładce Actions.
 
-Aktualna wersja Assembly i FileVersion: **1.4.0.0** (`src\AssemblyInfo.cs`). Zasady bezpiecznych zmian: [DEVELOPMENT.md](DEVELOPMENT.md).
+Aktualna wersja Assembly i FileVersion: **1.5.0.0** (`src\AssemblyInfo.cs`). Zasady bezpiecznych zmian: [DEVELOPMENT.md](DEVELOPMENT.md).
